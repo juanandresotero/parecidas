@@ -437,6 +437,52 @@ def caso_busquedas_guardadas_equilibrado_en_la_compu(br):
     cel.context.close()
 
 
+
+def recargar_compu(page):
+    page.reload(wait_until="load")
+    page.wait_for_function("DATA.length > 0", timeout=20000)
+    mapa_listo(page)
+    page.wait_for_timeout(1500)
+
+
+VISTO = "({ lista: RENDER_RES.length, pines: Object.keys(MAPA_MARCAS).length })"
+
+
+def caso_al_abrir_en_la_compu_arranca_vacio(br):
+    """Juan 2026-11-13: al entrar en la compu el mapa mostraba TODAS las propiedades (2.000+ pines, más lento).
+    Causa: el mapa vacío anotaba 'lo último que estabas viendo' y al arrancar se buscaba sin filtros."""
+    page = pagina_mapa(br)
+    mapa_listo(page)
+    page.wait_for_timeout(1500)
+    assert page.evaluate(VISTO) == {"lista": 0, "pines": 0}, f"sin buscar nada: lista y mapa vacíos: {page.evaluate(VISTO)}"
+    recargar_compu(page)
+    assert page.evaluate(VISTO) == {"lista": 0, "pines": 0}, f"y al volver a entrar, también: {page.evaluate(VISTO)}"
+    page.context.close()
+
+
+def caso_lo_anotado_sin_filtros_no_busca_todo(br):
+    """Las compus que ya quedaron con ese 'estado vacío' anotado tampoco arrancan con todo."""
+    page = pagina_mapa(br)
+    mapa_listo(page)
+    page.evaluate("() => { limpiarTodo(); localStorage.setItem(ESTADO_KEY, JSON.stringify({ form: snapshotForm(), busquedaActiva: null, sel: [], mapa: { abierto: false, vf: MAPA_VF } })); }")
+    recargar_compu(page)
+    assert page.evaluate(VISTO) == {"lista": 0, "pines": 0}, f"no arranca con todas: {page.evaluate(VISTO)}"
+    page.context.close()
+
+
+def caso_una_busqueda_de_verdad_sigue_al_volver(br):
+    """Lo que sí se mantiene: si buscaste algo, al volver a entrar lo seguís viendo (lista y mapa)."""
+    page = pagina_mapa(br)
+    mapa_listo(page)
+    page.evaluate(BUSCAR)
+    antes = page.evaluate("RENDER_RES.length")
+    assert antes > 0
+    recargar_compu(page)
+    v = page.evaluate(VISTO)
+    assert v["lista"] == antes and v["pines"] > 0, f"la búsqueda vuelve igual: {v} (antes {antes})"
+    page.context.close()
+
+
 CASOS = [caso_compu_se_detecta_sola, caso_celular_nunca_cambia, caso_tablet_tactil_ancha_sigue_como_celular,
          caso_compu_con_ventana_angosta_sigue_como_celular, caso_el_boton_cambia_y_se_acuerda,
          caso_en_el_celu_el_boton_de_arriba_no_estorba_pero_hay_ajustes, caso_forzar_celular_en_compu_y_auto_vuelve,
@@ -449,7 +495,8 @@ CASOS = [caso_compu_se_detecta_sola, caso_celular_nunca_cambia, caso_tablet_tact
          caso_vista_previa_de_la_tarjeta_reemplaza_el_mapa, caso_vista_previa_del_pin_tambien_en_la_columna,
          caso_en_el_celu_la_tarjeta_sigue_igual, caso_cartel_de_campanas_fuera_de_los_filtros,
          caso_ajustes_equilibrado_en_la_compu, caso_vista_previa_en_la_compu_tiene_toda_la_descripcion,
-         caso_barra_de_arriba_ordenada_en_la_compu, caso_busquedas_guardadas_equilibrado_en_la_compu]
+         caso_barra_de_arriba_ordenada_en_la_compu, caso_busquedas_guardadas_equilibrado_en_la_compu,
+         caso_al_abrir_en_la_compu_arranca_vacio, caso_lo_anotado_sin_filtros_no_busca_todo, caso_una_busqueda_de_verdad_sigue_al_volver]
 
 
 def main():

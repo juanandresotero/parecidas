@@ -2457,6 +2457,8 @@ function restaurarEstado() {
   var est;
   try { est = JSON.parse(localStorage.getItem(ESTADO_KEY) || "null"); } catch (e) { est = null; }
   if (!est || !est.form) return;
+  // Lo anotado sin ningún filtro (ni link, ni cliente) no se repite: sería buscar TODAS las propiedades.
+  if (!est.busquedaActiva && formComparable(est.form) === formComparable(snapshotForm())) return;
   restoreForm(est.form);
   window.__busquedaActiva = est.busquedaActiva || null;
   window.__formBaseline = snapshotFiltros();   // foto base tras recargar: sin cambios falsos
@@ -2780,7 +2782,8 @@ function abrirMapa() {
   var res = filtrar(f, ref, window.__slugActual || null);
   var vistos = {}; res.forEach(function (c) { vistos[c.slug] = 1; });
   (RENDER_RES || []).forEach(function (c) { if (!vistos[c.slug]) { res.push(c); vistos[c.slug] = 1; } });
-  if (pcMapa() && !(RENDER_RES || []).length) res = [];   // en el panel, sin búsqueda hecha el mapa arranca vacío
+  var sinBusqueda = pcMapa() && !(RENDER_RES || []).length;
+  if (sinBusqueda) res = [];   // en el panel, sin búsqueda hecha el mapa arranca vacío
   MAPA_RES = res.filter(function (c) { return c.lat != null && c.lng != null; });
   if (!MAPA_RES.length && !pcMapa()) { alert("Estas parecidas todavía no tienen ubicación en el mapa."); return; }
   var b = busquedaActiva();
@@ -2789,7 +2792,9 @@ function abrirMapa() {
     ch.setAttribute("aria-pressed", MAPA_VF[ch.getAttribute("data-v")] ? "true" : "false");
   });
   $("mapa-overlay").style.display = "flex";
-  guardarEstadoActual();   // recuerda que el mapa está abierto (si se sale a "Ver aviso completo", al volver sigue)
+  // Recuerda que el mapa está abierto (si se sale a "Ver aviso completo", al volver sigue). El panel VACÍO de la compu
+  // no anota nada: antes pisaba la última búsqueda con un formulario vacío y al volver se buscaba TODO (Juan 2026-11-13).
+  if (!sinBusqueda) guardarEstadoActual();
   cargarLeaflet(function () {
     if (!MAPA) {
       MAPA = L.map("mapa").setView([-34.9, -56.16], 11);   // vista inicial (Montevideo) hasta que haya pines
