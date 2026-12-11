@@ -48,12 +48,33 @@ def _hectareas_m2(texto: str):
     return round(n * 10000) if n > 0 else None
 # Cochera: RE/MAX carga mal parkingSpaces (muchos ponen 0 teniendo cochera). Se
 # refuerza con el texto ("lo positivo gana"), cuidando el "sin cochera/garaje".
-COCHERA_RE = re.compile(r"(cochera|garaj|garage|\bgge\b)", re.I)
-# "Sin cochera", y también "No tiene / no cuenta con / no posee / no hay cochera" (Juan 2026-12-11: un apto en
-# Pocitos decía "No tiene cochera." y salía en búsquedas "con cochera").
+# Todo se mira en minúscula y sin tildes (_sin_acentos). Lista de frases probadas: test_robot.py (COCHERA_SI/NO).
+_GARAJE = r"(?:cocher(?:a|as|ita|itas)\b|garaj\w*|garage\w*|\bgge\b)"
+_AUTO = r"(?:autos?|coches?|vehiculos?|camionetas?)\b"
+_CANT = r"(?:(?:el|un|una|los|1|2|3|dos|tres|varios)\s+)?"
+COCHERA_RE = re.compile(
+    _GARAJE
+    + r"|\b(?:lugar|espacio|plaza)\s+(?:de\s+estacionamiento|para\s+(?:guardar\s+)?" + _CANT + _AUTO + r")"
+    + r"|\bguardar\s+" + _CANT + _AUTO
+    + r"|\bentrada\s+para\s+" + _CANT + _AUTO                                   # "entrada para varios autos"
+    + r"|\bestacionamientos?\s+(?:\w+\s+){0,2}(?:para|de)\s+" + _CANT + _AUTO   # "estacionamiento abierto para un vehiculo"
+    + r"|\b(?:estacionamiento|parking)\s+(?:propio|privado|techado|cubierto|exclusivo|para\s+(?:\d|un|uno|dos|el)\b)"
+    + r"|\b(?:con|tiene|incluye|cuenta\s+con|dispone\s+de|posee)\s+(?:estacionamiento|parking)\b")
+# Negaciones (Juan 2026-12-11: un apto en Pocitos decía "No tiene cochera." y salía en búsquedas "con cochera").
+# Si el texto niega la cochera en cualquier forma, gana el NO.
+_COSA = r"(?:" + _GARAJE + r"|estacionamiento|parking|" + _AUTO + r")"
+_NIEGA = (r"\b(?:sin|carece\s+de|no\s+(?:se\s+)?(?:tienen?|cuentan?|poseen?|incluyen?|hay|disponen?|ofrecen?)"
+          r"(?:\s+(?:con|de))?)")
 SIN_COCHERA_RE = re.compile(
-    r"(?:\bsin|\bno\s+(?:tiene|tienen|cuenta\s+con|cuentan\s+con|posee|poseen|incluye|hay|dispone\s+de))"
-    r"\s+(?:\w+\s+)?(cochera|garaj|garage)", re.I)
+    # antes: "no tiene cochera", "sin garaje", "no tiene lugar para el auto", "no cuenta con estacionamiento"
+    _NIEGA + r"\s+(?:(?:un|una|el|la|lugar|espacio|plaza|de|para|guardar|propia|propio)\s+){0,4}" + _COSA
+    # "no tiene patio ni cochera"
+    + r"|(?:\bsin|\bno\s+\w+)\b[^.\n;]{0,60}?\bni\s+(?:el\s+|la\s+)?(?:" + _GARAJE + r"|estacionamiento|parking)"
+    # después: "Cochera: no", "Cocheras: 0", "Cochera no incluida"
+    + r"|(?:" + _GARAJE + r"|estacionamiento|parking)\s*[:\-–]\s*(?:no\b|ningun[ao]?\b|0\b)"
+    + r"|" + _GARAJE + r"\s+no\s+(?:incluid|incluye|tiene|posee|hay|disponible)")
+# Menciones de estacionamiento que no son de la propiedad.
+_ESTAC_AJENO_RE = re.compile(r"\b(?:estacionamiento|parking)s?\s+(?:para|de)\s+(?:las\s+)?visitas?")
 
 
 # "con renta" en sentido marketing (invertir/vivir con renta = potencial, no ocupada).
@@ -88,14 +109,17 @@ COCHERA_AJENA_RE = re.compile(
     r"|(?:cochera|garaj|garage)(?:e|es|s)?\s+(?:\w+\s+){0,2}desde"
     r"|funciona\s+como\s+(?:cochera|garaj|garage)"
     r"|se\s+(?:vende|alquila)n?\s+(?:la\s+|una\s+)?(?:cochera|garaj|garage)"
-    r"|opci[oó]n\s+(?:a|de)\s+(?:cochera|garaj|garage)", re.I)
+    r"|opci[oó]n(?:es)?\s+(?:(?:a|de)\s+)?(?:\w+\s+){0,2}(?:cochera|garaj|garage)"     # "opción de compra de garaje"
+    r"|(?:cochera|garaj|garage)[^.\n]{0,25}?(?:u\$s|usd|us\$|u\$d)\s*\d", re.I)              # "garaje cerrado U$S 31.000"
 
 
 def _dice_cochera(texto: str) -> bool:
-    t = texto or ""
-    if SIN_COCHERA_RE.search(t):
+    t = _sin_acentos(texto or "")
+    # Si niega la cochera, o si las cocheras se venden/alquilan APARTE (precio, "opcional", "opción de compra"),
+    # el texto no alcanza para decir que sí: decide el dato de RE/MAX (parkingSpaces).
+    if SIN_COCHERA_RE.search(t) or COCHERA_AJENA_RE.search(t):
         return False
-    return bool(COCHERA_RE.search(COCHERA_AJENA_RE.sub(" ", t)))
+    return bool(COCHERA_RE.search(_ESTAC_AJENO_RE.sub(" ", t)))
 
 API = "https://api-ar.redremax.com/remaxweb-uy/api/listings"
 LIST_EP = API + "/findAllWithEntrepreneurships"

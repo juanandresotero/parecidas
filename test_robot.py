@@ -133,6 +133,55 @@ def caso_campo_grande_real_se_respeta():
 
 
 # ---------------- 6: cochera por texto ----------------
+# Juan 2026-12-11: "fijate todas las combinaciones tanto para positivo como para negativo" (cochera, garaje,
+# lugar para guardar el auto). Así escriben los agentes en las descripciones.
+COCHERA_NO = [
+    # negación ANTES
+    "No tiene cochera.", "NO TIENE COCHERA", "no tiene garaje", "No tiene garage", "No cuenta con cochera",
+    "No cuentan con garaje", "No posee cochera", "No incluye cochera", "No hay cochera", "No dispone de garaje",
+    "Carece de cochera", "No ofrece cochera", "Sin garaje", "SIN COCHERA", "sin garage", "Sin cocheras",
+    "No tiene lugar de cochera", "No tiene lugar para el auto", "No tiene espacio para guardar el auto",
+    "No cuenta con estacionamiento", "Sin estacionamiento", "No tiene parking", "No se incluye cochera",
+    "no tiene patio ni cochera", "Sin patio ni garaje", "No tiene ascensor ni cochera",
+    "El edificio no tiene cocheras", "La unidad no posee cochera propia", "No tiene una cochera",
+    # negación DESPUÉS
+    "Cochera: No", "Cochera: no tiene", "Garaje: no", "Cocheras: 0", "Cochera: ninguna", "Cochera - no",
+    "Cochera no incluida", "Garaje no incluido en el precio", "Cochera no tiene", "Cochera: NO posee",
+    # menciones que no son de la propiedad
+    "A metros del parking del shopping", "Fácil estacionamiento en la zona", "Estacionamiento para visitas",
+    "Zona de estacionamiento tarifado", "Box de ducha y mampara", "Apto en edificio con portería",
+    "Lugar para estacionar en la calle sin problema",
+    # REALES (muestra de 150 fichas, 2026-12-11): cocheras que se venden APARTE
+    "Cocheras disponibles desde U$S 22.000, garaje cerrado U$S 31.000, doble garaje U$S 47.000.",
+    "con 19 garajes opcionales en planta baja y subsuelo. Opción de compra de garaje.",
+    "ascensor en cada torre, cocheras, piscina, parrillero. Cocheras U$S 3.000.-",
+    "- Garaje y bicicletero\n- Cocheras disponibles desde USD 29.000", "Opción garajes ( USD 19000 + 3% Ocupación)",
+    "Venta Monoambiente con garaje en Cordón. Posibilidad de cochera desde usd 20.000",
+    "Además, el edificio contará con servicio de valet parking", "puede también utilizarse como futuro parking.",
+    "captar flujo vehicular y peatonal constante.", "Hoy funciona como cochera y lavadero de autos.",
+    "Garaje individual: USD 25.000\nGaraje doble: USD 40.000", "Cocheras U$S 6.000.- cada una",
+    "Garajes simples desde USD 19.405", "espacio para guardar bicicletas (2 por unidad), cocheras disponibles.",
+]
+COCHERA_SI = [
+    "Cochera para 2 autos", "Con cochera", "Tiene cochera", "Cuenta con garaje", "Garage techado",
+    "cochera cubierta", "Cochera no techada", "Cocherita para un auto", "Incluye garaje", "Gge. para 1 auto",
+    "Lugar para el auto", "Espacio para guardar el auto", "Lugar para 2 autos", "espacio para dos vehículos",
+    "Estacionamiento propio", "Con estacionamiento", "Estacionamiento privado para 1 auto",
+    "Parking propio", "Cuenta con lugar de estacionamiento", "Cochera en subsuelo",
+    "Gastos comunes $ 4.000. Tiene cochera.", "No tiene gastos comunes. Cochera para 1 auto.",
+    "Sin gastos comunes, con cochera", "Sin humedades. Garaje para dos autos",
+    # REALES (muestra de 150 fichas, 2026-12-11)
+    "Tiene entrada independiente, estacionamiento abierto para un vehículo, posee cerramiento",
+    "Además, cuenta con entrada para varios autos.", "ENTRADA PARA VARIOS AUTOS.",
+    "dispone de estacionamiento fuera del predio, con portón eléctrico",
+    "También tiene un sector para estacionamientos de autos techado.",
+    "capacidad para 8 personas y garage techado.", "2 garajes", "la propiedad cuenta con cochera individual",
+    "área de parrillero con pérgola y garage con baño completo",
+    "terreno de 400m2, entrada para vehículo.", "Entrada para coches, y espacio amplio",
+    "dispone de estacionamiento para varios vehículos", "parque con piscina (opcional) y lugar para guardar 2 autos.",
+]
+
+
 def caso_cochera_por_texto_sin_falsos_positivos():
     no = ["Posibilidad de alquilar cochera en el edificio", "Cocheras disponibles desde USD 25.000",
           "Hoy funciona como cochera", "Sin cochera", "Cochera opcional", "Se vende cochera aparte",
@@ -140,10 +189,11 @@ def caso_cochera_por_texto_sin_falsos_positivos():
           "Gastos comunes $ 4.000\nNo tiene cochera.", "No cuenta con garaje", "No posee cochera", "No hay garage",
           "El edificio no tiene cocheras"]
     si = ["Garaje para 2 autos", "Casa con cochera techada", "Apartamento con garage", "Incluye cochera"]
-    for t in no:
-        assert R._dice_cochera(t) is False, f"no es cochera de la propiedad: {t!r}"
-    for t in si:
-        assert R._dice_cochera(t) is True, f"sí tiene cochera: {t!r}"
+    no += COCHERA_NO
+    si += COCHERA_SI
+    malos = [("debería ser NO", t) for t in no if R._dice_cochera(t) is not False]
+    malos += [("debería ser SÍ", t) for t in si if R._dice_cochera(t) is not True]
+    assert not malos, "cochera mal leída:\n" + "\n".join(f"  {q}: {t!r}" for q, t in malos)
     assert R._fila(item(), ficha(parkingSpaces=1, description="Posibilidad de alquilar cochera"), 41.25)["cochera"] is True, "RE/MAX dice 1 lugar: manda"
 
 
