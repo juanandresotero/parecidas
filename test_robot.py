@@ -135,7 +135,10 @@ def caso_campo_grande_real_se_respeta():
 # ---------------- 6: cochera por texto ----------------
 def caso_cochera_por_texto_sin_falsos_positivos():
     no = ["Posibilidad de alquilar cochera en el edificio", "Cocheras disponibles desde USD 25.000",
-          "Hoy funciona como cochera", "Sin cochera", "Cochera opcional", "Se vende cochera aparte"]
+          "Hoy funciona como cochera", "Sin cochera", "Cochera opcional", "Se vende cochera aparte",
+          # Juan 2026-12-11 (Pocitos, 26 de Marzo): "No tiene cochera." la marcaba CON cochera
+          "Gastos comunes $ 4.000\nNo tiene cochera.", "No cuenta con garaje", "No posee cochera", "No hay garage",
+          "El edificio no tiene cocheras"]
     si = ["Garaje para 2 autos", "Casa con cochera techada", "Apartamento con garage", "Incluye cochera"]
     for t in no:
         assert R._dice_cochera(t) is False, f"no es cochera de la propiedad: {t!r}"

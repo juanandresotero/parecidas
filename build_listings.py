@@ -49,7 +49,11 @@ def _hectareas_m2(texto: str):
 # Cochera: RE/MAX carga mal parkingSpaces (muchos ponen 0 teniendo cochera). Se
 # refuerza con el texto ("lo positivo gana"), cuidando el "sin cochera/garaje".
 COCHERA_RE = re.compile(r"(cochera|garaj|garage|\bgge\b)", re.I)
-SIN_COCHERA_RE = re.compile(r"sin\s+(cochera|garaj|garage)", re.I)
+# "Sin cochera", y también "No tiene / no cuenta con / no posee / no hay cochera" (Juan 2026-12-11: un apto en
+# Pocitos decía "No tiene cochera." y salía en búsquedas "con cochera").
+SIN_COCHERA_RE = re.compile(
+    r"(?:\bsin|\bno\s+(?:tiene|tienen|cuenta\s+con|cuentan\s+con|posee|poseen|incluye|hay|dispone\s+de))"
+    r"\s+(?:\w+\s+)?(cochera|garaj|garage)", re.I)
 
 
 # "con renta" en sentido marketing (invertir/vivir con renta = potencial, no ocupada).
