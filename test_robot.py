@@ -160,7 +160,9 @@ COCHERA_NO = [
     "Además, el edificio contará con servicio de valet parking", "puede también utilizarse como futuro parking.",
     "captar flujo vehicular y peatonal constante.", "Hoy funciona como cochera y lavadero de autos.",
     "Garaje individual: USD 25.000\nGaraje doble: USD 40.000", "Cocheras U$S 6.000.- cada una",
-    "Garajes simples desde USD 19.405", "espacio para guardar bicicletas (2 por unidad), cocheras disponibles.",
+    "Garajes simples desde USD 19.405", "Cochera premium opcional. Enviame un mensaje",
+    "COCHERAS:\n\nUS$ 18.000", "Precio de cocheras:\nSimples: U$S 24.000", "Consultar por garage.",
+    "solárium; bike garaje; calefacción", "(se adiciona 50% de bonificación compras con garaje)", "espacio para guardar bicicletas (2 por unidad), cocheras disponibles.",
 ]
 COCHERA_SI = [
     "Cochera para 2 autos", "Con cochera", "Tiene cochera", "Cuenta con garaje", "Garage techado",
@@ -177,6 +179,7 @@ COCHERA_SI = [
     "También tiene un sector para estacionamientos de autos techado.",
     "capacidad para 8 personas y garage techado.", "2 garajes", "la propiedad cuenta con cochera individual",
     "área de parrillero con pérgola y garage con baño completo",
+    "Garaje para 2 autos\nPrecio: USD 150.000", "Casa con cochera, ideal familia, USD 210.000",
     "terreno de 400m2, entrada para vehículo.", "Entrada para coches, y espacio amplio",
     "dispone de estacionamiento para varios vehículos", "parque con piscina (opcional) y lugar para guardar 2 autos.",
 ]
@@ -195,6 +198,37 @@ def caso_cochera_por_texto_sin_falsos_positivos():
     malos += [("debería ser SÍ", t) for t in si if R._dice_cochera(t) is not True]
     assert not malos, "cochera mal leída:\n" + "\n".join(f"  {q}: {t!r}" for q, t in malos)
     assert R._fila(item(), ficha(parkingSpaces=1, description="Posibilidad de alquilar cochera"), 41.25)["cochera"] is True, "RE/MAX dice 1 lugar: manda"
+
+
+# Juan 2026-12-11: "lo relevante es si en las características pusieron cochera o no". Si la descripción dice
+# otra cosa, NO se cambia el dato: se guarda la frase (cochera_duda) y la app la muestra con "⚠ Cochera dudosa".
+ENTRADA_VEH_SI = ["Tiene entrada vehicular, áreas verdes", "con entrada vehicular al patio", "entrada para vehículo",
+                  "acceso vehicular al interior del padrón", "acceso vehicular para camioneta doble altura",
+                  "local dep. c/oficina ingreso vehículo", "con acceso para vehículos", "Entrada de vehículos por el fondo",
+                  "portón vehicular", "Entrada vehícular", "ENTRADA VEHICULAR"]
+ENTRADA_VEH_NO = ["fácil acceso vehicular y excelente potencial", "con accesos peatonales y vehiculares controlados",
+                  "captar flujo vehicular y peatonal", "tránsito peatonal y vehicular", "Acceso vehicular controlado 24 hs"]
+
+
+def caso_entrada_vehicular_es_duda():
+    malos = [t for t in ENTRADA_VEH_SI if R.cochera_en_texto(t)[0] != "si"]
+    malos += [t for t in ENTRADA_VEH_NO if R.cochera_en_texto(t)[0] is not None]
+    assert not malos, f"entrada vehicular mal leída: {malos}"
+
+
+def caso_manda_caracteristicas_y_la_descripcion_queda_como_duda():
+    f = R._fila(item(), ficha(parkingSpaces=0, description="Gastos comunes $ 4.000\nNo tiene cochera."), 41.25)
+    assert f["cochera"] is False and not f.get("cochera_duda"), f"coinciden (0 y 'no tiene'): sin duda: {f.get('cochera_duda')}"
+    f = R._fila(item(), ficha(parkingSpaces=0, description="Casa linda. Lugar para 2 autos con portón."), 41.25)
+    assert f["cochera"] is False, "características dice 0: manda"
+    assert "Lugar para 2 autos" in (f.get("cochera_duda") or ""), f"queda la frase para mostrar: {f.get('cochera_duda')}"
+    f = R._fila(item(), ficha(parkingSpaces=1, description="Muy luminoso. No tiene cochera. Gastos bajos."), 41.25)
+    assert f["cochera"] is True and "No tiene cochera" in (f.get("cochera_duda") or ""), f"al revés también: {f}"
+    f = R._fila(item(), ficha(parkingSpaces=1, description="Garaje para 2 autos"), 41.25)
+    assert f["cochera"] is True and not f.get("cochera_duda"), "coinciden: sin duda"
+    f = R._fila(item(), ficha(parkingSpaces=0, description="Tiene entrada vehicular y fondo."), 41.25)
+    assert f["cochera"] is False and "entrada vehicular" in (f.get("cochera_duda") or "").lower()
+    assert "cochera_duda" in R.CAMPOS_FICHA, "la duda viaja con la ficha (cuando hoy no se pidió, sale de ayer)"
 
 
 # ---------------- 8: datos absurdos → "falta dato" ----------------
@@ -445,7 +479,7 @@ CASOS = [caso_usa_la_lista_de_barrios_de_la_app, caso_rescata_propiedades_de_tod
          caso_elige_el_barrio_mas_largo_y_no_un_departamento, caso_emprendimiento_usa_su_propia_ficha,
          caso_emprendimiento_guarda_rangos, caso_propiedad_comun_sin_rangos, caso_temporario_guarda_el_periodo,
          caso_hectareas_no_se_aplican_a_apartamentos, caso_campo_grande_real_se_respeta,
-         caso_cochera_por_texto_sin_falsos_positivos, caso_datos_absurdos_quedan_como_falta_dato, caso_sin_repetidos,
+         caso_cochera_por_texto_sin_falsos_positivos, caso_entrada_vehicular_es_duda, caso_manda_caracteristicas_y_la_descripcion_queda_como_duda, caso_datos_absurdos_quedan_como_falta_dato, caso_sin_repetidos,
          caso_guarda_los_m2_construidos_reales, caso_padron_de_complejo_es_dato_dudoso, caso_gastos_absurdos_quedan_vacios,
          caso_historial_guarda_las_reservadas, caso_historial_reserva_caida_se_borra,
          caso_historial_marca_cerrada_si_deja_de_publicarse, caso_historial_descarta_lo_muy_viejo,

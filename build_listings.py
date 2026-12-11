@@ -105,21 +105,65 @@ def _tiene_renta(texto: str, titulo: str = "") -> bool:
 # "cocheras disponibles desde USD…", "hoy funciona como cochera", "cochera opcional / aparte"…
 COCHERA_AJENA_RE = re.compile(
     r"posibilidad\s+de\s+(?:alquilar|comprar|adquirir|tener|agregar)?\s*(?:una\s+)?(?:cochera|garaj|garage)"
-    r"|(?:cochera|garaj|garage)(?:e|es|s)?\s+(?:opcional|disponibles?|aparte|por\s+separado|adicional(?:es)?|con\s+costo|extra|en\s+alquiler|a\s+la\s+venta|en\s+venta)"
+    r"|(?:cochera|garaj|garage)(?:e|es|s)?(?:\s+\w+){0,2}?\s+(?:opcional|disponibles?|aparte|por\s+separado|adicional(?:es)?|con\s+costo|extra|en\s+alquiler|a\s+la\s+venta|en\s+venta)"
     r"|(?:cochera|garaj|garage)(?:e|es|s)?\s+(?:\w+\s+){0,2}desde"
     r"|funciona\s+como\s+(?:cochera|garaj|garage)"
     r"|se\s+(?:vende|alquila)n?\s+(?:la\s+|una\s+)?(?:cochera|garaj|garage)"
     r"|opci[oó]n(?:es)?\s+(?:(?:a|de)\s+)?(?:\w+\s+){0,2}(?:cochera|garaj|garage)"     # "opción de compra de garaje"
-    r"|(?:cochera|garaj|garage)[^.\n]{0,25}?(?:u\$s|usd|us\$|u\$d)\s*\d", re.I)              # "garaje cerrado U$S 31.000"
+    r"|(?:cochera|garaj|garage)[^.,;\n]{0,20}?(?:u\$s|usd|us\$|u\$d)\s*\d"               # "garaje cerrado U$S 31.000"
+    r"|(?:cochera|garaj|garage)\w*\s*:\s*(?:\w+\s*:\s*)?(?:u\$s|usd|us\$|u\$d)\s*\d"   # "COCHERAS:\n\nUS$ 18.000"
+    r"|precios?\s+(?:de\s+)?(?:las\s+|los\s+)?(?:cochera|garaj|garage)"
+    r"|consult(?:ar|e|a)\s+por\s+(?:el\s+|la\s+|las\s+|los\s+)?(?:cochera|garaj|garage)"
+    r"|compras?\s+con\s+(?:cochera|garaj|garage)"
+    r"|\bbike\s+(?:garaj|garage)|(?:garaj|garage)\w*\s+(?:de|para)\s+bici", re.I)
+
+
+# "Entrada vehicular" y parecidas: el auto puede entrar al terreno (no siempre es cochera) → cuenta como "sí" del
+# texto, que igual solo sirve para la DUDA (Juan 2026-12-11). No cuentan el acceso del barrio ni el tránsito.
+ENTRADA_VEH_RE = re.compile(r"\b(?:entradas?|accesos?|ingresos?|porton(?:es)?)\s+(?:(?:de|para|del)\s+(?:\w+\s+)?)?"
+                            r"(?:vehicular(?:es)?|vehiculos?|autos?|coches?)\b")
+_ENTRADA_AJENA_RE = re.compile(r"\bfacil\s+(?:acceso|ingreso)\s+vehicular"
+                               r"|\b(?:accesos?|ingresos?|entradas?)\s+vehicular(?:es)?\s+controlad\w*")
+
+
+def _frase(texto: str, t: str, m) -> str:
+    """El pedacito de la descripción alrededor de lo encontrado, tal cual lo escribió el agente."""
+    src = texto if len(texto) == len(t) else t   # _sin_acentos no cambia el largo (salvo letras raras)
+    a, b = max(0, m.start() - 40), min(len(src), m.end() + 30)
+    while a > 0 and src[a - 1] not in " \n.,;": a -= 1
+    while b < len(src) and src[b] not in " \n.,;": b += 1
+    s = " ".join(src[a:b].split())
+    return ("…" if a > 0 else "") + s + ("…" if b < len(src) else "")
+
+
+def cochera_en_texto(texto: str):
+    """Qué dice la DESCRIPCIÓN de la cochera: ("si" | "no" | None, frase). Lo que vale es lo de las características
+    (parkingSpaces); esto solo sirve para avisar cuando no coinciden."""
+    texto = texto or ""
+    t = _sin_acentos(texto)
+    m = SIN_COCHERA_RE.search(t)
+    if m:
+        return "no", _frase(texto, t, m)
+    # Cocheras que se venden/alquilan APARTE (precio, "opcional", "opción de compra"): el texto no dice nada.
+    if COCHERA_AJENA_RE.search(t):
+        return None, ""
+    t2 = _ESTAC_AJENO_RE.sub(lambda x: " " * len(x.group(0)), t)
+    t2 = _ENTRADA_AJENA_RE.sub(lambda x: " " * len(x.group(0)), t2)
+    m = COCHERA_RE.search(t2) or ENTRADA_VEH_RE.search(t2)
+    return ("si", _frase(texto, t, m)) if m else (None, "")
 
 
 def _dice_cochera(texto: str) -> bool:
-    t = _sin_acentos(texto or "")
-    # Si niega la cochera, o si las cocheras se venden/alquilan APARTE (precio, "opcional", "opción de compra"),
-    # el texto no alcanza para decir que sí: decide el dato de RE/MAX (parkingSpaces).
-    if SIN_COCHERA_RE.search(t) or COCHERA_AJENA_RE.search(t):
-        return False
-    return bool(COCHERA_RE.search(_ESTAC_AJENO_RE.sub(" ", t)))
+    return cochera_en_texto(texto)[0] == "si"
+
+
+def _cochera_y_duda(tiene, texto: str):
+    """tiene = lo de las características (True/False/None). Devuelve (cochera, duda): la duda es la frase de la
+    descripción cuando dice lo contrario (o cuando no hay características y la descripción dice que sí)."""
+    dice, frase = cochera_en_texto(texto)
+    if (dice == "si" and not tiene) or (dice == "no" and tiene):
+        return tiene, frase
+    return tiene, None
 
 API = "https://api-ar.redremax.com/remaxweb-uy/api/listings"
 LIST_EP = API + "/findAllWithEntrepreneurships"
@@ -325,7 +369,7 @@ def _fetch_ficha(it: dict):
 CUPO_FICHAS = 500
 FALLAS_PARA_CORTAR = 3
 CAMPOS_FICHA = ("m2_cub", "m2_homog", "m2_total", "m2_padron", "lat", "lng", "direccion", "multiunidad", "renta",
-                "cochera", "gastos", "gastos_moneda", "gastos_usd", "estado", "periodo", "banos",
+                "cochera", "cochera_duda", "gastos", "gastos_moneda", "gastos_usd", "estado", "periodo", "banos",
                 "dorm_max", "banos_max", "precio_max_usd", "m2_homog_max", "m2_cub_max")
 
 
@@ -684,13 +728,9 @@ def _fila(it: dict, det: dict | None, rate: float | None = None) -> dict:
              for c in (det.get("conditions") or [])] if det else []
     a_estrenar = any("estrenar" in c or "construccion" in c for c in conds)
     texto = (it.get("title") or "") + " " + ((det.get("description") or "") if det else "")
-    dice_coch = _dice_cochera(texto)
-    cochera = None
-    if det is not None:
-        park = det.get("parkingSpaces")
-        cochera = bool(park and park > 0) or dice_coch
-    elif dice_coch:
-        cochera = True   # sin detalle, pero el texto dice cochera
+    # Cochera = lo que dicen las CARACTERÍSTICAS (Juan 2026-12-11). Si la descripción dice otra cosa, va como duda.
+    park = det.get("parkingSpaces") if det is not None else None
+    cochera, cochera_duda = _cochera_y_duda(bool(park and park > 0) if det is not None else None, texto)
     exp_price = det.get("expensesPrice") if det else None
     exp_cur_raw = det.get("expensesCurrency") if det else None
     exp_cur = (exp_cur_raw.get("value") if isinstance(exp_cur_raw, dict)
@@ -740,7 +780,8 @@ def _fila(it: dict, det: dict | None, rate: float | None = None) -> dict:
         # ofrece como parecida (reservada/en negociación NO están habilitadas).
         "estado_pub": (it.get("listingStatus") or {}).get("value") or "active",
         "renta": _tiene_renta(texto, it.get("title") or ""),   # vendida con inquilino (título = señal dura)
-        "cochera": cochera,          # True/False, o None si no se pudo leer el detalle
+        "cochera": cochera,          # True/False (características), o None si no se pudo leer el detalle
+        "cochera_duda": cochera_duda,   # frase de la descripción que dice lo contrario (la app muestra "⚠ Cochera dudosa")
         # Gastos comunes (expensas): casi siempre en pesos. Solo si > 0.
         "gastos": gastos,
         "gastos_moneda": exp_cur if gastos else "",
@@ -795,7 +836,7 @@ def _rangos_emprendimiento(det: dict, es_apto: bool, rate, texto: str) -> dict:
     if c1:
         out["m2_cub"] = c1
         out["m2_cub_max"] = c2 if (c2 and c2 > c1) else None
-    out["cochera"] = bool((num("maxParkingSpaces") or 0) > 0) or _dice_cochera(texto)
+    out["cochera"], out["cochera_duda"] = _cochera_y_duda(bool((num("maxParkingSpaces") or 0) > 0), texto)
     return out
 
 

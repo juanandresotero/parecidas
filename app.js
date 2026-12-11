@@ -322,8 +322,10 @@ function pasa(c, f, slugActual, conNoActivas) {
   // Cochera / Estado: dato DESCONOCIDO (null / "") NO excluye — solo si el valor conocido
   // contradice el filtro. Antes tiraba 78 props activas sin ese dato cargado, y como estado y
   // cochera se autocompletan al pegar un link, pegaba en casi toda búsqueda (indulgente, como gastos).
-  if (f.cochera === "si" && c.cochera === false) return false;
-  if (f.cochera === "no" && c.cochera === true) return false;
+  // Cochera = lo de las CARACTERÍSTICAS. Si la descripción dice lo contrario (cochera_duda), no se descarta:
+  // sale con el cartel "⚠ Cochera dudosa" y la frase (Juan 2026-12-11).
+  if (f.cochera === "si" && c.cochera === false && !c.cochera_duda) return false;
+  if (f.cochera === "no" && c.cochera === true && !c.cochera_duda) return false;
   if (f.estado && c.estado && c.estado !== f.estado) return false;
   // Renta / varias unidades (multi-select, OR): la propiedad pasa si cumple ALGUNA de
   // las opciones elegidas. Nada elegido = no filtra (da igual).
@@ -1024,6 +1026,8 @@ function render(res, total, aflojados, fuera, yaNoEntra) {
         (yaNoEntra[c.slug] ? '<span class="fuera-tag">🚫 ya no entra en el filtro</span>' : "") +
         (faltantes(c, f).length ? '<span class="fuera-tag">❓ Falta' + (faltantes(c, f).length > 1 ? "n datos: " : " dato: ") + esc(faltantes(c, f).join(", ")) + '</span>' : "") +
         (etiquetaEstadoPub(c.estado_pub) ? '<span class="fuera-tag">🔒 ' + etiquetaEstadoPub(c.estado_pub) + '</span>' : "") +
+        (c.cochera_duda ? '<span class="fuera-tag">⚠ Cochera dudosa: en características dice ' + (c.cochera ? "SÍ" : "NO") +
+          ', en la descripción: "' + esc(c.cochera_duda) + '"</span>' : "") +
         '<div class="chips">' + chips.map(function (x) { return '<span class="chip">' + x + '</span>'; }).join("") + convChip + '</div>' +
         (porque(c, f) ? '<span class="porque">' + porque(c, f) + '</span>' : "") +
       '</div>';
@@ -2983,6 +2987,7 @@ function filasVistaPrevia(c, det) {
     if (c.gastos > 0) f.push(["💲 Gastos comunes", plata(c.gastos, c.gastos_moneda || "UYU")]);
     if (c.direccion) f.push(["📍 Dirección", c.direccion]);
   }
+  if (c.cochera_duda) f.push(["⚠ Cochera dudosa", "En la descripción: \"" + c.cochera_duda + "\""]);
   if (c.estado) f.push(["🔑 Estado", c.estado === "a_estrenar" ? "A estrenar" : "Usada"]);
   if (c.renta === true) f.push(["💵 Renta", "Con renta"]);
   return f;
