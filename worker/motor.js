@@ -264,9 +264,11 @@ function pasa(c, f, slugActual) {
   var dn = norm(c.depto), bn = norm(c.barrio);
   var enDepto = !!(f.deptos && f.deptos.indexOf(dn) >= 0);
   var enZona = !!(f.zonas && f.zonas.some(function (z) { return z.depto === dn && z.barrios.indexOf(bn) >= 0; }));
-  // Zona dibujada en el mapa (f.poligono = [[lat, lng], …]): un lugar más, con "o". Sin ubicación → afuera.
-  var enDibujo = !!(f.poligono && c.lat != null && c.lng != null && puntoEnPoligono(c.lat, c.lng, f.poligono));
-  if ((f.grupo || f.deptos || f.zonas || f.poligono) && !enDepto && !enZona && !enDibujo &&
+  // Zonas dibujadas en el mapa (f.dibujos = [ [[lat, lng], …], … ]): un lugar más, con "o". Sin ubicación → afuera.
+  var dib = f.dibujos || (f.poligono ? [f.poligono] : null);   // varias zonas; `poligono` = 1ª versión (una sola)
+  var enDibujo = !!(dib && c.lat != null && c.lng != null &&
+    dib.some(function (p) { return puntoEnPoligono(c.lat, c.lng, p); }));
+  if ((f.grupo || f.deptos || f.zonas || dib) && !enDepto && !enZona && !enDibujo &&
       !(f.grupo && f.grupo.indexOf(bn) >= 0)) return false;
   // El lugar es SOLO lo que dicen los filtros: ya no hay "región" escondida del link (espejo de app.js).
   // Búsquedas viejas guardadas con `region` la traen, pero se ignora.

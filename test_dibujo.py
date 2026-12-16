@@ -28,7 +28,7 @@ DENTRO_RECT = """(r, c) => c.lat != null && c.lat > r[0][0] && c.lat < r[2][0] &
 
 def buscar_con_zona(page, extra=""):
     return page.evaluate("""(extra) => { limpiarTodo(); setSeg('f-oper','sale'); setSegMulti('f-tipo', ['apto']);
-        ZONA_DIBUJO = """ + RECT + """; renderChips(); eval(extra); buscar(); return ZONA_DIBUJO; }""", extra)
+        ZONA_DIBUJO = [""" + RECT + """]; renderChips(); eval(extra); buscar(); return ZONA_DIBUJO[0]; }""", extra)
 
 
 def caso_punto_en_poligono(page):
@@ -48,7 +48,7 @@ def caso_la_busqueda_trae_solo_lo_de_adentro(page):
     fuera = page.evaluate("([r, res]) => res.filter(function (c) { return !(" + DENTRO_RECT + ")(r, c); }).length", [rect, res])
     assert not fuera, f"trajo {fuera} fuera de la zona dibujada"
     # y trae TODAS las de adentro (mismo filtro sin la zona, contado a mano)
-    esperadas = page.evaluate("""(r) => { var f = leerFiltros(); f.poligono = null;
+    esperadas = page.evaluate("""(r) => { var f = leerFiltros(); f.dibujos = null;
         return DATA.filter(function (c) { return pasa(c, f, null) && (""" + DENTRO_RECT + """)(r, c); }).length; }""", rect)
     assert page.evaluate("filtrar(leerFiltros(), refDeBusqueda(), null).length") == esperadas, "faltan propiedades de adentro"
 
@@ -77,34 +77,66 @@ def caso_el_chip_aparece_y_la_x_lo_saca(page):
 def caso_se_guarda_y_se_restaura(page):
     rect = buscar_con_zona(page)
     snap = page.evaluate("snapshotForm()")
-    assert snap["poligono"] == rect
+    assert snap["dibujos"] == [rect]
     page.evaluate("vaciarFiltros()")
     assert page.evaluate("ZONA_DIBUJO") is None, "Limpiar/vaciar tiene que borrar la zona"
     page.evaluate("(s) => restoreForm(s)", snap)
-    assert page.evaluate("ZONA_DIBUJO") == rect
-    assert page.evaluate("leerFiltros().poligono") == rect, "el filtro guardado del cliente tiene que llevar la zona"
+    assert page.evaluate("ZONA_DIBUJO") == [rect]
+    assert page.evaluate("leerFiltros().dibujos") == [rect], "el filtro guardado del cliente tiene que llevar la zona"
 
 
-def caso_dibujar_con_el_mouse(page):
+def trazo(page, cx, cy, r=60):
+    page.mouse.move(cx - r, cy - r)
+    page.mouse.down()
+    for x, y in [(cx + r, cy - r), (cx + r, cy + r), (cx - r, cy + r), (cx - r, cy - r + 10)]:
+        page.mouse.move(x, y, steps=8)
+    page.mouse.up()
+
+
+def caso_primero_se_navega_y_despues_se_dibujan_varias(page):
     preparar(page)
     page.evaluate("limpiarTodo(); setSeg('f-oper','sale'); abrirDibujo()")
     page.wait_for_function("window.DIBUJO_MAPA && document.getElementById('dibujo-overlay').style.display !== 'none'", timeout=30000)
-    assert page.evaluate("DIBUJO_LAPIZ"), "sin zona todavía tiene que abrir listo para dibujar"
+    page.wait_for_timeout(200)
+    assert not page.evaluate("DIBUJO_LAPIZ"), "al abrir tiene que dejar MOVERSE por el mapa, no dibujar"
     caja = page.locator("#dibujo-mapa").bounding_box()
     cx, cy = caja["x"] + caja["width"] / 2, caja["y"] + caja["height"] / 2
-    page.mouse.move(cx - 80, cy - 80)
-    page.mouse.down()
-    for x, y in [(cx + 80, cy - 80), (cx + 80, cy + 80), (cx - 80, cy + 80), (cx - 80, cy - 70)]:
-        page.mouse.move(x, y, steps=8)
-    page.mouse.up()
-    n = page.evaluate("DIBUJO_PUNTOS ? DIBUJO_PUNTOS.length : 0")
-    assert n >= 3, f"el trazo no quedó dibujado ({n} puntos)"
+    antes = page.evaluate("DIBUJO_MAPA.getCenter().lng")
+    page.mouse.move(cx, cy); page.mouse.down(); page.mouse.move(cx - 150, cy, steps=10); page.mouse.up()   # sin lápiz: arrastrar mueve
+    assert page.evaluate("DIBUJO_MAPA.getCenter().lng") != antes, "arrastrar no movió el mapa"
+    assert page.evaluate("DIBUJO_ZONAS.length") == 0, "sin el lápiz no tiene que dibujar"
+    # 1ª zona
+    page.click("#btn-dibujo-lapiz")
+    trazo(page, cx - 100, cy)
+    assert page.evaluate("DIBUJO_ZONAS.length") == 1
+    assert not page.evaluate("DIBUJO_LAPIZ"), "después de dibujar vuelve a poder moverse"
+    # 2ª zona en otro lado
+    page.click("#btn-dibujo-lapiz")
+    trazo(page, cx + 100, cy + 150)
+    assert page.evaluate("DIBUJO_ZONAS.length") == 2, "tiene que poder dibujar más de una zona"
     page.click("#btn-dibujo-listo")
     assert page.evaluate("document.getElementById('dibujo-overlay').style.display") == "none"
-    assert page.evaluate("ZONA_DIBUJO && ZONA_DIBUJO.length") >= 3
-    assert "Zona dibujada" in page.evaluate("document.getElementById('barrio-chips').textContent")
-    # buscó solo: todo lo que trajo cae dentro de lo dibujado
-    assert page.evaluate("RENDER_RES.every(function (c) { return puntoEnPoligono(c.lat, c.lng, ZONA_DIBUJO); })")
+    assert page.evaluate("ZONA_DIBUJO.length") == 2
+    assert "2 zonas dibujadas" in page.evaluate("document.getElementById('barrio-chips').textContent")
+    assert page.evaluate("""RENDER_RES.every(function (c) { return ZONA_DIBUJO.some(function (z) {
+        return puntoEnPoligono(c.lat, c.lng, z); }); })"""), "trajo algo fuera de las zonas"
+    # reabrir y deshacer la última
+    page.evaluate("abrirDibujo()"); page.wait_for_timeout(200)
+    assert page.evaluate("DIBUJO_ZONAS.length") == 2, "al reabrir tienen que estar las dos"
+    page.click("#btn-dibujo-deshacer")
+    assert page.evaluate("DIBUJO_ZONAS.length") == 1
+
+
+def caso_busqueda_guardada_con_la_version_de_una_zona(page):
+    """La 1ª versión (2026-12-16 a la mañana) guardaba `poligono` = una sola zona: tiene que seguir andando."""
+    page.evaluate("limpiarTodo()")
+    rect = page.evaluate(RECT)
+    s = page.evaluate("snapshotForm()")
+    s.pop("dibujos", None); s["poligono"] = rect
+    page.evaluate("(s) => restoreForm(s)", s)
+    assert page.evaluate("ZONA_DIBUJO") == [rect]
+    assert page.evaluate("""(r) => { var f = leerFiltros(); delete f.dibujos; f.poligono = r;
+        return DATA.filter(function (c) { return pasa(c, f, null); }).every(function (c) { return puntoEnPoligono(c.lat, c.lng, r); }); }""", rect)
 
 
 def caso_el_robotito_de_avisos_filtra_igual(page):
@@ -113,7 +145,7 @@ def caso_el_robotito_de_avisos_filtra_igual(page):
       var src = await (await fetch('worker/motor.js')).text();
       var pasaW = new Function(src.replace('export default', 'var __w =').replace(/^export \\{[^}]*\\};?/m, '') + '; return pasa;')();
       var r = """ + RECT + """;
-      var f = { operacion: 'sale', tipos: ['apto'], poligono: r };
+      var f = { operacion: 'sale', tipos: ['apto'], dibujos: [r] };
       var props = DATA.filter(function (c) { return c.operacion === 'sale' && (c._tipoCat || tipoCat(c.tipo)) === 'apto'; }).slice(0, 4000);
       var mal = props.filter(function (c) { return pasaW(c, f, null) !== pasa(c, Object.assign(leerFiltros(), f, {dmin:null,dmax:null,bmin:null,bmax:null}), null); });
       return { mal: mal.length, adentro: props.filter(function (c) { return pasaW(c, f, null); }).length };
@@ -125,7 +157,8 @@ def caso_el_robotito_de_avisos_filtra_igual(page):
 CASOS = [
     caso_punto_en_poligono, caso_la_busqueda_trae_solo_lo_de_adentro, caso_sin_ubicacion_queda_afuera,
     caso_zona_y_barrio_se_suman, caso_el_chip_aparece_y_la_x_lo_saca, caso_se_guarda_y_se_restaura,
-    caso_dibujar_con_el_mouse, caso_el_robotito_de_avisos_filtra_igual,
+    caso_primero_se_navega_y_despues_se_dibujan_varias, caso_busqueda_guardada_con_la_version_de_una_zona,
+    caso_el_robotito_de_avisos_filtra_igual,
 ]
 
 
