@@ -32,7 +32,7 @@ def usuario_que_ya_usaba_la_app(page):
 
 
 def caso_la_ve_quien_ya_usaba_la_app(br):
-    page = pagina_nueva(br)
+    page = pagina_en_fecha(br, "2026-12-05T10:00:00")   # mientras estaba vigente (vence el 10/12): sin fecha fija era una bomba de tiempo
     usuario_que_ya_usaba_la_app(page)
     assert page.evaluate(VISIBLE), "quien ya usaba la app tiene que ver la ventanita nueva"
     txt = page.evaluate(f"document.getElementById('{VENT}').textContent")
@@ -129,7 +129,7 @@ def pagina_en_fecha(br, fecha):
     page.wait_for_function("DATA.length > 0", timeout=20000)
     page.evaluate("""() => { ['news', 'news-agente', 'news-avisos', 'news-temporal', 'news-temporal-mapa', 'news-vincular', 'news-celu-compu', 'iniciado'].forEach(function (k) {
         localStorage.setItem('parecidas_nv_' + k, '1'); });
-        ['news-mercado', 'news-previas', 'previas-btn'].forEach(function (k) { localStorage.removeItem('parecidas_nv_' + k); }); }""")
+        ['news-mercado', 'news-previas', 'previas-btn', 'news-dibujo', 'dibujo-btn'].forEach(function (k) { localStorage.removeItem('parecidas_nv_' + k); }); }""")
     recargar(page)
     return page
 
@@ -164,8 +164,8 @@ def caso_previas_sale_cuando_vence_la_otra(br):
 def caso_previas_vence_en_unas_semanas(br):
     page = pagina_nueva(br)
     v = lambda d: page.evaluate(f"novedadVigente('{PREV}', new Date('{d}'))")
-    assert (v("2026-12-10T23:00:00"), v("2026-12-11T08:00:00"), v("2027-01-10T23:00:00"), v("2027-01-11T08:00:00")) == (False, True, True, False), \
-        "del 11/12/2026 al 10/01/2027"
+    assert (v("2026-12-10T23:00:00"), v("2026-12-11T08:00:00"), v("2026-12-19T23:00:00"), v("2026-12-20T08:00:00")) == (False, True, True, False), \
+        "del 11/12/2026 al 19/12/2026 (Juan 2026-12-16: el 20/12 le deja lugar a la del dibujo)"
     page.context.close()
 
 
@@ -193,7 +193,7 @@ def caso_ventanitas_viejas_no_salen_nunca_mas(br):
     vencieran las actuales (11/01/2027), a quien no las había visto le podía saltar una de agosto."""
     ctx = br.new_context(service_workers="block", viewport={"width": 420, "height": 900})
     page = ctx.new_page()
-    page.clock.set_fixed_time("2027-01-11T10:00:00")
+    page.clock.set_fixed_time("2027-01-21T10:00:00")
     page.goto(f"http://127.0.0.1:{PUERTO}/", wait_until="load")
     page.wait_for_function("DATA.length > 0", timeout=20000)
     page.evaluate("() => { localStorage.clear(); localStorage.setItem('parecidas_busquedas_x', '1'); localStorage.setItem('parecidas_nv_iniciado', '1'); }")
@@ -205,10 +205,53 @@ def caso_ventanitas_viejas_no_salen_nunca_mas(br):
     page.context.close()
 
 
+# ---------- ✏️ Dibujar zona en el mapa (Juan 2026-12-16): sale el 20/12, cuando termina la de filtros anteriores ----------
+DIB = "news-dibujo"
+VIS_DIB = "(function () { var e = document.getElementById('news-dibujo'); return !!e && getComputedStyle(e).display !== 'none'; })()"
+DORADO_DIB = "document.getElementById('btn-dibujar').classList.contains('nuevo')"
+
+
+def caso_dibujo_no_sale_antes_del_20(br):
+    page = pagina_en_fecha(br, "2026-12-19T10:00:00")
+    assert page.evaluate(VIS_PREV), "el 19/12 todavía sale la de filtros anteriores"
+    assert not page.evaluate(VIS_DIB), "y NO la del dibujo (no se juntan)"
+    assert not page.evaluate(DORADO_DIB), "el botón de dibujar todavía sin dorado"
+    page.context.close()
+
+
+def caso_dibujo_sale_el_20_y_el_boton_en_dorado(br):
+    page = pagina_en_fecha(br, "2026-12-20T10:00:00")
+    assert not page.evaluate(VIS_PREV), "el 20/12 la de filtros anteriores ya terminó"
+    assert page.evaluate(VIS_DIB), "y sale la del dibujo"
+    tit = page.evaluate("document.querySelector('#news-dibujo .news-item .news-tit').textContent")
+    txt = page.evaluate("document.querySelector('#news-dibujo .news-item p').textContent")
+    assert "mapa" in tit.lower() and "dibuj" in tit.lower(), f"título descriptivo: {tit}"
+    assert "Barrio" in txt and "Dibujar" in txt and "Listo" in txt, f"explica dónde está y cómo se usa: {txt}"
+    assert len(txt) < 450, f"breve ({len(txt)} caracteres)"
+    page.evaluate("document.getElementById('btn-news-dibujo-ok').click()")
+    assert not page.evaluate(VIS_DIB), "'Entendido' la cierra"
+    assert page.evaluate(DORADO_DIB), "'Dibujar zona en el mapa' en dorado"
+    page.evaluate("$('btn-dibujar').click(); cerrarDibujo()")
+    assert not page.evaluate(DORADO_DIB), "al usarlo sale del dorado"
+    recargar(page)
+    assert not page.evaluate(VIS_DIB), "una vez vista no vuelve"
+    assert not page.evaluate(DORADO_DIB), "y el dorado tampoco"
+    page.context.close()
+
+
+def caso_dibujo_vence_en_un_mes(br):
+    page = pagina_nueva(br)
+    v = lambda d: page.evaluate(f"novedadVigente('{DIB}', new Date('{d}'))")
+    assert (v("2026-12-19T23:00:00"), v("2026-12-20T08:00:00"), v("2027-01-20T23:00:00"), v("2027-01-21T08:00:00")) == (False, True, True, False), \
+        "del 20/12/2026 al 20/01/2027"
+    page.context.close()
+
+
 CASOS = [caso_traer_en_dorado_hasta_el_primer_uso, caso_vence_en_unas_semanas, caso_la_ve_quien_ya_usaba_la_app, caso_la_vieja_no_existe_mas, caso_no_sale_a_quien_abre_la_app_por_primera_vez,
          caso_ajustes_en_dorado_hasta_abrirlo, caso_previas_no_sale_mientras_esta_la_otra, caso_previas_sale_cuando_vence_la_otra,
          caso_previas_vence_en_unas_semanas, caso_boton_previas_en_dorado_desde_la_ventanita,
-         caso_ventanitas_viejas_no_salen_nunca_mas]
+         caso_ventanitas_viejas_no_salen_nunca_mas, caso_dibujo_no_sale_antes_del_20, caso_dibujo_sale_el_20_y_el_boton_en_dorado,
+         caso_dibujo_vence_en_un_mes]
 
 
 def main():

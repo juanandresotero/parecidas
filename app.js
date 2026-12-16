@@ -2432,9 +2432,9 @@ function cerrarOverlay(id) { $(id).style.display = "none"; }
 // -------------------------- Novedades (cartel 1 vez + resaltado amarillo) --------------------------
 function novedadVista(k) { try { return localStorage.getItem("parecidas_nv_" + k) === "1"; } catch (e) { return true; } }
 // Algunas ventanitas valen solo unas semanas: después de su fecha, el que no la vio ya no la ve (Juan 2026-11-11).
-var NEWS_HASTA = { "news-mercado": "2026-12-10", "news-previas": "2027-01-10" };   // último día que se muestra (inclusive)
+var NEWS_HASTA = { "news-mercado": "2026-12-10", "news-previas": "2026-12-19", "news-dibujo": "2027-01-20" };   // último día que se muestra (inclusive)
 // Y otras esperan a que venza la anterior: "si ponemos todo junto no lo van a leer" (Juan 2026-11-12).
-var NEWS_DESDE = { "news-previas": "2026-12-11" };   // primer día que se muestra
+var NEWS_DESDE = { "news-previas": "2026-12-11", "news-dibujo": "2026-12-20" };   // dibujo: Juan 2026-12-16 "recién el 20/12"   // primer día que se muestra
 function fechaISO(d) {
   return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
 }
@@ -2465,6 +2465,10 @@ function pintarTemporalNuevo() {
 // El botón del mapa también arranca en amarillo (la novedad está ahí adentro) hasta que se lo toca una vez.
 function pintarMapaNuevo() {
   $("btn-mapa").classList.toggle("nuevo", !novedadVista("mapa-btn"));
+}
+// "✏️ Dibujar zona en el mapa" en dorado desde su ventanita (20/12) hasta que se lo usa una vez.
+function pintarDibujarNuevo() {
+  $("btn-dibujar").classList.toggle("nuevo", novedadEmpezo("news-dibujo") && !novedadVista("dibujo-btn"));
 }
 // ⚙️ en amarillo hasta que active los avisos (apunta a dónde activarlos). Si ya los
 // activó, no hace falta el amarillo.
@@ -2987,6 +2991,7 @@ function descartarDesdeMapa(c) {
 // Primero se navega (mover/zoom) y recién con "✏️ Dibujar" el dedo dibuja UNA zona; se pueden sumar varias.
 var DIBUJO_MAPA = null, DIBUJO_CAPA = null, DIBUJO_ZONAS = [], DIBUJO_TRAZO = null, DIBUJO_LAPIZ = false;
 function abrirDibujo() {
+  marcarNovedad("dibujo-btn"); pintarDibujarNuevo();   // ya lo usó → sale del dorado
   DIBUJO_ZONAS = ZONA_DIBUJO ? ZONA_DIBUJO.slice() : [];
   DIBUJO_TRAZO = null;
   $("dibujo-overlay").style.display = "flex";
@@ -3294,7 +3299,8 @@ function initSegs() {
   // "news-mercado" (2026-11-12) = la misma + "📊 si está en precio y cuánto se alquila" (clave nueva: la ven todos).
   // "news-previas" (sale desde el 11/12/2026, cuando vence news-mercado) = ↶ volver a filtros anteriores.
   // Las de agosto ("news", "news-agente", "news-avisos") se BORRARON (2026-11-12): ya no salen a nadie.
-  var NEWS = ["news-mercado", "news-previas"];
+  // "news-dibujo" (sale desde el 20/12/2026; previas termina el 19/12 para no juntarlas) = ✏️ dibujar zona en el mapa.
+  var NEWS = ["news-mercado", "news-previas", "news-dibujo"];
   if (!novedadVista("iniciado")) {
     if (esPrimeraVezEnLaApp()) NEWS.forEach(marcarNovedad);
     marcarNovedad("iniciado");
@@ -3309,6 +3315,7 @@ function initSegs() {
   pintarAjustesNuevo();
   pintarTemporalNuevo();
   pintarMapaNuevo();
+  pintarDibujarNuevo();
   // De las novedades pendientes, mostrar SOLO LA ÚLTIMA (la más nueva). Las viejas pendientes
   // se dan por vistas (quedaron superadas): si alguien no entró en varios cambios, no se le
   // encadenan 4 ventanitas — ve solo la última. (Juan 2026-08-15)
@@ -3317,6 +3324,10 @@ function initSegs() {
     newsPend.slice(0, -1).forEach(marcarNovedad);      // las viejas pendientes → dadas por vistas
     abrirOverlay(newsPend[newsPend.length - 1]);        // la más nueva se muestra (se marca al cerrarla)
   }
+  var cerrarNewsDibujo = function () { marcarNovedad("news-dibujo"); cerrarOverlay("news-dibujo"); pintarDibujarNuevo(); };
+  $("btn-news-dibujo-ok").addEventListener("click", cerrarNewsDibujo);
+  $("btn-news-dibujo-x").addEventListener("click", cerrarNewsDibujo);
+  $("news-dibujo").addEventListener("click", function (e) { if (e.target === $("news-dibujo")) cerrarNewsDibujo(); });
   var cerrarNewsPrevias = function () { marcarNovedad("news-previas"); cerrarOverlay("news-previas"); };
   $("btn-news-previas-ok").addEventListener("click", cerrarNewsPrevias);
   $("btn-news-previas-x").addEventListener("click", cerrarNewsPrevias);
