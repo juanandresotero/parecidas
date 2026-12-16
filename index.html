@@ -196,6 +196,14 @@
   .barrio-chip button{border:none;background:rgba(255,255,255,.28);color:#fff;
     width:16px;height:16px;border-radius:50%;cursor:pointer;font-size:10px;line-height:1;padding:0}
   .barrio-sug{position:relative}
+  .btn-dibujar{display:block;margin-top:6px;border:1px dashed var(--brand);background:transparent;color:var(--brand);
+    border-radius:10px;padding:7px 12px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+  .dib-btn{width:auto;padding:7px 13px;border:0;border-radius:10px;font:inherit;font-size:13.5px;font-weight:700;
+    cursor:pointer;background:#eef2f7;color:#12203a}
+  .dib-btn.on{background:var(--brand);color:#fff}
+  .dib-btn.listo{background:#1f9d55;color:#fff}
+  #dibujo-mapa.lapiz, #dibujo-mapa.lapiz .leaflet-interactive{cursor:crosshair}
+  #dibujo-mapa.lapiz{touch-action:none !important}   /* el dedo dibuja: que el celu no lo tome como "mover la página" */
   .barrio-sug-list{position:absolute;z-index:30;left:0;right:0;top:2px;background:var(--surface);
     border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);max-height:210px;overflow-y:auto}
   .barrio-sug-item{padding:9px 11px;cursor:pointer;font-size:14px;border-bottom:1px solid var(--line)}
@@ -671,6 +679,7 @@
           </div>
           <div class="barrio-sug" id="barrio-sug"></div>
           <span class="grupo-chip" id="f-grupo"></span>
+          <button type="button" class="btn-dibujar" id="btn-dibujar">✏️ Dibujar zona en el mapa</button>
         </div>
         <div class="f">
           <label>Dorm. (mín.)</label>
@@ -761,6 +770,19 @@
     <button class="mv-chip" data-v="pendiente" aria-pressed="false">⏳ Pendientes</button>
   </div>
   <div id="mapa" style="flex:1;min-height:0"></div>
+</div>
+
+<!-- Buscar DIBUJANDO en el mapa: se dibuja la zona con el dedo y queda como un lugar más del filtro -->
+<div id="dibujo-overlay" style="display:none;position:fixed;inset:0;z-index:1100;background:#f4f5f7;flex-direction:column">
+  <div style="display:flex;align-items:center;gap:8px;padding:10px 12px;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.12);flex-wrap:wrap">
+    <button class="dib-btn" id="btn-dibujo-lapiz">✏️ Dibujar</button>
+    <button class="dib-btn" id="btn-dibujo-borrar">🗑 Borrar</button>
+    <span style="flex:1"></span>
+    <button class="dib-btn" id="btn-dibujo-cerrar">✕</button>
+    <button class="dib-btn listo" id="btn-dibujo-listo">✓ Listo</button>
+  </div>
+  <div id="dibujo-ayuda" style="padding:7px 14px;font-size:13px;color:#5a6b86;background:#fff;border-top:1px solid #eef2f7"></div>
+  <div id="dibujo-mapa" style="flex:1;min-height:0"></div>
 </div>
 
 <!-- Vista previa de un aviso: ventana encima del mapa (fotos + datos) para NO salir del mapa -->

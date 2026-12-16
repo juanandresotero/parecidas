@@ -192,6 +192,7 @@ function leerFiltros() {
     grupo: grupo,
     deptos: lug.deptos.length ? lug.deptos : null,   // departamentos enteros (normalizados)
     zonas: lug.zonas.length ? lug.zonas : null,      // zonas: [{depto, barrios}] — solo esos barrios, en ese depto
+    poligono: ZONA_DIBUJO ? ZONA_DIBUJO.slice() : null,   // zona dibujada en el mapa: [[lat, lng], …]
     // 0 = "da igual" (NO filtra): el 1er toque del "+" cae en 0, y un TOPE de 0 (máx 0 dorms/
     // baños) dejaba 0 resultados en silencio (casi todo tiene 1+). Un MÍNIMO de 0 tampoco debe
     // excluir a los que no tienen el dato. Recién desde 1 filtra de verdad.
@@ -293,7 +294,10 @@ function pasa(c, f, slugActual, conNoActivas) {
   var bn = c._barrioN != null ? c._barrioN : norm(c.barrio);
   var enDepto = !!(f.deptos && f.deptos.indexOf(dn) >= 0);
   var enZona = !!(f.zonas && f.zonas.some(function (z) { return z.depto === dn && z.barrios.indexOf(bn) >= 0; }));
-  if ((f.grupo || f.deptos || f.zonas) && !enDepto && !enZona && !(f.grupo && f.grupo.indexOf(bn) >= 0)) return false;
+  // Zona dibujada en el mapa: un lugar más (se suma con "o"). Sin ubicación no se sabe si cae adentro → afuera.
+  var enDibujo = !!(f.poligono && c.lat != null && c.lng != null && puntoEnPoligono(c.lat, c.lng, f.poligono));
+  if ((f.grupo || f.deptos || f.zonas || f.poligono) && !enDepto && !enZona && !enDibujo &&
+      !(f.grupo && f.grupo.indexOf(bn) >= 0)) return false;
   // El lugar es SOLO lo que dicen los filtros. Antes, si la búsqueda arrancó de un link, una "región"
   // escondida del link frenaba barrios elegidos a mano (un link de Montevideo + un barrio de
   // Maldonado daba 0). Hoy los nombres de barrio casi no se repiten entre departamentos.
@@ -1194,6 +1198,7 @@ function rellenar(c) {
   setRango("f-cub", metrosConstruidos(c));   // metros reales (el filtro compara reales)
   setRango("f-padron", tc === "apto" ? 0 : c.m2_padron);   // aptos: sin padrón (RE/MAX no lo usa)
   SELBARRIOS = c.barrio ? [c.barrio] : [];   // 1 barrio → busca similares (su grupo)
+  ZONA_DIBUJO = null;                        // un link nuevo pisa todo, también la zona dibujada
   $("f-barrio").value = ""; renderChips(); pintarGrupo();
   setStep("f-dmin", c.dorm != null ? c.dorm : null);
   setStep("f-dmax", c.dorm != null ? c.dorm : null);
@@ -1466,6 +1471,16 @@ function attachMiles(id, conPrefijo) {
 var BARRIOS_ALL = [];     // todos los barrios reales (para sugerir)
 var DEPTOS_CON_DATOS = [];   // departamentos con propiedades hoy (los que se ofrecen al escribir)
 var SELBARRIOS = [];      // lugares elegidos (nombres para mostrar)
+var ZONA_DIBUJO = null;   // zona dibujada en el mapa ([[lat, lng], …]) o null — pedido de Juan 2026-12-16
+// ¿El punto cae dentro del polígono? (rayo hacia la derecha: cuenta cuántos bordes cruza; impar = adentro)
+function puntoEnPoligono(lat, lng, poli) {
+  var adentro = false;
+  for (var i = 0, j = poli.length - 1; i < poli.length; j = i++) {
+    var yi = poli[i][0], xi = poli[i][1], yj = poli[j][0], xj = poli[j][1];
+    if ((yi > lat) !== (yj > lat) && lng < (xj - xi) * (lat - yi) / (yj - yi) + xi) adentro = !adentro;
+  }
+  return adentro;
+}
 var ICONO_LUGAR = { depto: "🗺️ ", zona: "🏖️ ", barrio: "" };
 
 function cap(x) { return x.replace(/\b\w/g, function (m) { return m.toUpperCase(); }); }
@@ -1493,6 +1508,15 @@ function renderChips() {
     x.setAttribute("aria-label", "Sacar"); x.onclick = function () { delBarrio(nm); };
     chip.appendChild(x); cont.appendChild(chip);
   });
+  if (ZONA_DIBUJO) {   // la zona dibujada: tocar el nombre la reabre para cambiarla, la ✕ la borra
+    var z = document.createElement("span"); z.className = "barrio-chip"; z.setAttribute("data-zona", "1");
+    var t = document.createElement("span"); t.textContent = "✏️ Zona dibujada"; t.style.cursor = "pointer";
+    t.onclick = function () { abrirDibujo(); };
+    var xz = document.createElement("button"); xz.type = "button"; xz.textContent = "✕";
+    xz.setAttribute("aria-label", "Borrar la zona dibujada");
+    xz.onclick = function () { ZONA_DIBUJO = null; renderChips(); pintarGrupo(); };
+    z.appendChild(t); z.appendChild(xz); cont.appendChild(z);
+  }
 }
 var MAX_LUGARES = 20;   // barrios + balnearios + zonas + departamentos (Juan 2026-11-11: antes 10)
 function addBarrio(nm) {
@@ -1540,7 +1564,7 @@ function primeraSug() {
 }
 function pintarGrupo() {
   var el = $("f-grupo");
-  if (!SELBARRIOS.length) { el.textContent = ""; return; }
+  if (!SELBARRIOS.length) { el.textContent = ZONA_DIBUJO ? "Busca solo dentro de la zona dibujada" : ""; return; }
   var lug = lugaresSel();
   if (SELBARRIOS.length === 1 && lug.barrios.length === 1) {   // 1 barrio suelto → su grupo
     var g = grupoDe(SELBARRIOS[0]);
@@ -1593,7 +1617,7 @@ function snapshotForm() {
     cubMin: $("f-cub-min").value, cubMax: $("f-cub-max").value,
     padronMin: $("f-padron-min").value, padronMax: $("f-padron-max").value,
     gastosMin: $("f-gastos-min").value, gastosMax: $("f-gastos-max").value,
-    barrios: SELBARRIOS.slice(),
+    barrios: SELBARRIOS.slice(), poligono: ZONA_DIBUJO ? ZONA_DIBUJO.slice() : null,
     dmin: stepVal("f-dmin") || null, dmax: stepVal("f-dmax") || null,
     bmin: stepVal("f-bmin") || null, bmax: stepVal("f-bmax") || null,
     coch: segVal("f-coch"), estado: segVal("f-estado"), rentaSel: segMulti("f-renta"),
@@ -1612,7 +1636,8 @@ function restoreForm(s) {
   $("f-padron-min").value = s.padronMin || ""; $("f-padron-max").value = s.padronMax || "";
   $("f-gastos-min").value = s.gastosMin || ""; $("f-gastos-max").value = s.gastosMax || "";
   toggleGastos();
-  SELBARRIOS = (s.barrios || []).slice(); $("f-barrio").value = ""; renderChips(); pintarGrupo();
+  SELBARRIOS = (s.barrios || []).slice(); ZONA_DIBUJO = s.poligono ? s.poligono.slice() : null;
+  $("f-barrio").value = ""; renderChips(); pintarGrupo();
   setStep("f-dmin", s.dmin != null ? s.dmin : null);
   setStep("f-dmax", s.dmax != null ? s.dmax : null);
   setStep("f-bmin", s.bmin != null ? s.bmin : null);
@@ -2489,7 +2514,7 @@ function vaciarFiltros() {
   ["f-precio-min", "f-precio-max", "f-cub-min", "f-cub-max", "f-padron-min", "f-padron-max",
    "f-gastos-min", "f-gastos-max"]
     .forEach(function (id) { $(id).value = ""; });
-  SELBARRIOS = []; $("f-barrio").value = ""; renderChips(); pintarGrupo();
+  SELBARRIOS = []; ZONA_DIBUJO = null; $("f-barrio").value = ""; renderChips(); pintarGrupo();
   setStep("f-dmin", null); setStep("f-dmax", null);
   setStep("f-bmin", null); setStep("f-bmax", null);
   setSeg("f-coch", ""); setSeg("f-estado", ""); setSegMulti("f-renta", []); toggleGastos();
@@ -2844,6 +2869,10 @@ function pintarMapa() {
       .bindPopup('<b>🏠 La propiedad de referencia</b>' + (dirBase ? '<br>' + esc(dirBase) : ''));
     MAPA._grupo.addLayer(mb); pts.push([blat, blng]);
   }
+  if (ZONA_DIBUJO) {   // la zona dibujada también se ve en el mapa de resultados
+    MAPA._grupo.addLayer(L.polygon(ZONA_DIBUJO, { color: "#1a73e8", weight: 2, fillOpacity: 0.08, interactive: false }));
+    ZONA_DIBUJO.forEach(function (p) { pts.push(p); });
+  }
   $("mapa-titulo").textContent = "Parecidas en el mapa (" + lista.length + ")";
   if (pts.length) MAPA.fitBounds(pts, { padding: [40, 40], maxZoom: 16 });
 }
@@ -2945,6 +2974,108 @@ function descartarDesdeMapa(c) {
   $("mapa-titulo").textContent = "Parecidas en el mapa (" + Object.keys(MAPA_MARCAS).length + ")";
   listaCambioDesdeMapa();   // la lista se vuelve a dibujar y la muestra con 🔴
   guardarEstadoActual();
+}
+
+// -------------------------- Buscar DIBUJANDO en el mapa (Juan 2026-12-16) --------------------------
+// Se dibuja la zona con el dedo (o el mouse) y queda como un lugar más del filtro (chip "✏️ Zona dibujada").
+// Mapa propio (no el de resultados): así funciona igual en el celu y en la compu, con o sin búsqueda hecha.
+var DIBUJO_MAPA = null, DIBUJO_CAPA = null, DIBUJO_PUNTOS = null, DIBUJO_LAPIZ = false;
+function abrirDibujo() {
+  DIBUJO_PUNTOS = ZONA_DIBUJO ? ZONA_DIBUJO.slice() : null;
+  $("dibujo-overlay").style.display = "flex";
+  cargarLeaflet(function () {
+    if (!DIBUJO_MAPA) {
+      DIBUJO_MAPA = L.map("dibujo-mapa").setView([-34.89, -56.16], 12);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+        { maxZoom: 19, attribution: "© OpenStreetMap", referrerPolicy: "strict-origin-when-cross-origin" }).addTo(DIBUJO_MAPA);
+      prepararLapiz();
+    }
+    setTimeout(function () {
+      DIBUJO_MAPA.invalidateSize();
+      pintarDibujo();
+      var pts = DIBUJO_PUNTOS || puntosDeLugares();   // arranca mirando la zona (o los barrios elegidos)
+      if (pts.length) DIBUJO_MAPA.fitBounds(pts, { padding: [30, 30], maxZoom: 15 });
+    }, 60);
+    ponerLapiz(!DIBUJO_PUNTOS);   // sin zona todavía: listo para dibujar de una
+  });
+}
+// Ubicaciones de las propiedades de los barrios/departamentos elegidos (para centrar el mapa al abrir).
+function puntosDeLugares() {
+  if (!SELBARRIOS.length) return [];
+  var f = leerFiltros(); f.poligono = null;
+  return DATA.filter(function (c) { return c.lat != null && pasa(c, f, null, true); })
+    .map(function (c) { return [c.lat, c.lng]; });
+}
+function ponerLapiz(on) {
+  DIBUJO_LAPIZ = on;
+  var m = DIBUJO_MAPA;
+  if (m) {   // con el lápiz el dedo dibuja; sin él, mueve el mapa
+    [m.dragging, m.touchZoom, m.doubleClickZoom, m.boxZoom].forEach(function (h) { if (h) { if (on) h.disable(); else h.enable(); } });
+  }
+  $("dibujo-mapa").classList.toggle("lapiz", on);
+  $("btn-dibujo-lapiz").classList.toggle("on", on);
+  $("btn-dibujo-lapiz").textContent = on ? "✏️ Dibujando…" : "✏️ Dibujar";
+  $("dibujo-ayuda").textContent = on
+    ? "Dibujá con el dedo alrededor de la zona, sin levantarlo."
+    : (DIBUJO_PUNTOS ? "¿Así está bien? Tocá ✓ Listo. Para cambiarla, ✏️ Dibujar de nuevo."
+                     : "Mové el mapa hasta la zona y tocá ✏️ Dibujar.");
+}
+function pintarDibujo(linea) {
+  if (DIBUJO_CAPA) { DIBUJO_MAPA.removeLayer(DIBUJO_CAPA); DIBUJO_CAPA = null; }
+  if (!DIBUJO_PUNTOS || !DIBUJO_PUNTOS.length) return;
+  var estilo = { color: "#1a73e8", weight: 3, fillColor: "#1a73e8", fillOpacity: 0.18 };
+  DIBUJO_CAPA = (linea ? L.polyline(DIBUJO_PUNTOS, estilo) : L.polygon(DIBUJO_PUNTOS, estilo)).addTo(DIBUJO_MAPA);
+}
+// El trazo: apoyar el dedo empieza, moverlo va sumando puntos, levantarlo cierra la zona.
+function prepararLapiz() {
+  var cont = DIBUJO_MAPA.getContainer(), trazando = false, ult = null;
+  function punto(e) {
+    var r = cont.getBoundingClientRect();
+    return L.point(e.clientX - r.left, e.clientY - r.top);
+  }
+  cont.addEventListener("pointerdown", function (e) {
+    if (!DIBUJO_LAPIZ || e.target.closest(".leaflet-control")) return;
+    e.preventDefault(); e.stopPropagation();
+    trazando = true; ult = punto(e);
+    try { cont.setPointerCapture(e.pointerId); } catch (er) {}
+    var ll = DIBUJO_MAPA.containerPointToLatLng(ult);
+    DIBUJO_PUNTOS = [[ll.lat, ll.lng]];
+    pintarDibujo(true);
+  }, true);
+  cont.addEventListener("pointermove", function (e) {
+    if (!trazando) return;
+    e.preventDefault(); e.stopPropagation();
+    var p = punto(e);
+    if (p.distanceTo(ult) < 4) return;   // cada 4 px alcanza (no hace falta un punto por pixel)
+    ult = p;
+    var ll = DIBUJO_MAPA.containerPointToLatLng(p);
+    DIBUJO_PUNTOS.push([ll.lat, ll.lng]);
+    pintarDibujo(true);
+  }, true);
+  function terminar(e) {
+    if (!trazando) return;
+    trazando = false;
+    if (e) { e.preventDefault(); e.stopPropagation(); }
+    DIBUJO_PUNTOS = DIBUJO_PUNTOS.length >= 3 ? achicarTrazo(DIBUJO_PUNTOS) : null;   // un toque suelto no es una zona
+    pintarDibujo();
+    ponerLapiz(false);
+  }
+  cont.addEventListener("pointerup", terminar, true);
+  cont.addEventListener("pointercancel", terminar, true);
+}
+// Hasta ~150 puntos y 5 decimales (≈1 m): alcanza de sobra y la búsqueda guardada queda liviana.
+function achicarTrazo(pts) {
+  var paso = Math.max(1, Math.ceil(pts.length / 150));
+  return pts.filter(function (p, i) { return i % paso === 0; }).map(function (p) {
+    return [Math.round(p[0] * 1e5) / 1e5, Math.round(p[1] * 1e5) / 1e5];
+  });
+}
+function cerrarDibujo() { ponerLapiz(false); $("dibujo-overlay").style.display = "none"; }
+function dibujoListo() {
+  ZONA_DIBUJO = DIBUJO_PUNTOS && DIBUJO_PUNTOS.length >= 3 ? DIBUJO_PUNTOS.slice() : null;
+  cerrarDibujo();
+  renderChips(); pintarGrupo();
+  buscar();
 }
 
 // -------------------------- Vista previa de un aviso (ventana encima del mapa) --------------------------
@@ -3187,6 +3318,14 @@ function initSegs() {
     abrirMapa();
   });
   $("btn-mapa-cerrar").addEventListener("click", cerrarMapa);
+  $("btn-dibujar").addEventListener("click", abrirDibujo);
+  $("btn-dibujo-lapiz").addEventListener("click", function () {
+    if (!DIBUJO_LAPIZ) { DIBUJO_PUNTOS = null; pintarDibujo(); }   // dibujar de nuevo = borra la anterior
+    ponerLapiz(!DIBUJO_LAPIZ);
+  });
+  $("btn-dibujo-borrar").addEventListener("click", function () { DIBUJO_PUNTOS = null; pintarDibujo(); ponerLapiz(true); });
+  $("btn-dibujo-cerrar").addEventListener("click", cerrarDibujo);
+  $("btn-dibujo-listo").addEventListener("click", dibujoListo);
   $("btn-vp-x").addEventListener("click", cerrarVistaPrevia);
   $("btn-gal-x").addEventListener("click", cerrarGaleria);
   $("btn-gal-ant").addEventListener("click", function () { moverGaleria(-1); });

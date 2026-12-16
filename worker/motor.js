@@ -245,6 +245,15 @@ function metrosTotales(c) {
   if (c.m2_padron) return c.m2_padron;
   return tipoCat(c.tipo) === "apto" ? (c.m2_total || c.m2_homog || 0) : 0;
 }
+// ¿El punto cae dentro del polígono? Espejo de puntoEnPoligono() de app.js.
+function puntoEnPoligono(lat, lng, poli) {
+  var adentro = false;
+  for (var i = 0, j = poli.length - 1; i < poli.length; j = i++) {
+    var yi = poli[i][0], xi = poli[i][1], yj = poli[j][0], xj = poli[j][1];
+    if ((yi > lat) !== (yj > lat) && lng < (xj - xi) * (lat - yi) / (yj - yi) + xi) adentro = !adentro;
+  }
+  return adentro;
+}
 function pasa(c, f, slugActual) {
   if (slugActual && c.slug === slugActual) return false;
   if (c.estado_pub && c.estado_pub !== "active") return false;
@@ -255,7 +264,10 @@ function pasa(c, f, slugActual) {
   var dn = norm(c.depto), bn = norm(c.barrio);
   var enDepto = !!(f.deptos && f.deptos.indexOf(dn) >= 0);
   var enZona = !!(f.zonas && f.zonas.some(function (z) { return z.depto === dn && z.barrios.indexOf(bn) >= 0; }));
-  if ((f.grupo || f.deptos || f.zonas) && !enDepto && !enZona && !(f.grupo && f.grupo.indexOf(bn) >= 0)) return false;
+  // Zona dibujada en el mapa (f.poligono = [[lat, lng], …]): un lugar más, con "o". Sin ubicación → afuera.
+  var enDibujo = !!(f.poligono && c.lat != null && c.lng != null && puntoEnPoligono(c.lat, c.lng, f.poligono));
+  if ((f.grupo || f.deptos || f.zonas || f.poligono) && !enDepto && !enZona && !enDibujo &&
+      !(f.grupo && f.grupo.indexOf(bn) >= 0)) return false;
   // El lugar es SOLO lo que dicen los filtros: ya no hay "región" escondida del link (espejo de app.js).
   // Búsquedas viejas guardadas con `region` la traen, pero se ignora.
   // dorm/baños: 0 = "da igual" (no filtra). Con !=null, un TOPE de 0 (o una búsqueda vieja
