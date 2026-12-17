@@ -560,7 +560,21 @@
       <button class="btn btn-guardar-busq" id="btn-ce-sinrec" style="width:100%;margin-top:2px">Quitar recordatorio</button>
       <p class="ce-contacto" id="ce-camp-estado" style="margin-top:14px"></p>
       <button class="btn btn-guardar-busq" id="btn-ce-campana" style="width:100%;margin-top:2px;display:none"></button>
+      <button class="btn btn-guardar-busq" id="btn-ce-ficha" style="width:100%;margin-top:10px">📋 Copiar como ficha (para SerchJAO)</button>
       <button class="btn btn-guardar-busq" id="btn-ce-guardar" style="width:100%;margin-top:10px">Guardar</button>
+    </div>
+  </div>
+
+  <div class="ajustes" id="mandar-ficha" style="display:none">
+    <div class="ajustes-card">
+      <div class="ajustes-head"><b>📋 Mandar ficha al cliente</b><button id="btn-mf-cerrar" aria-label="Cerrar">✕</button></div>
+      <p class="hint" style="margin:0 0 10px">Le llega el formulario para que cuente qué busca (el mismo de SerchJAO). Cuando lo llena te vuelve un link por WhatsApp: <b>pegalo arriba y tocá Traer</b>.</p>
+      <label class="ajustes-lbl">Tu nombre</label>
+      <input class="in" id="mf-nombre" placeholder="Ej: Juan">
+      <label class="ajustes-lbl" style="margin-top:10px">Tu celular (WhatsApp)<br><span>A este número te vuelve la ficha llena.</span></label>
+      <input class="in" id="mf-tel" inputmode="tel" placeholder="Ej: 099 123 456">
+      <button class="btn btn-brand" id="btn-mf-enviar" style="margin-top:12px;width:100%">📲 Elegir el cliente en WhatsApp</button>
+      <p class="ajustes-msg" id="mf-msg"></p>
     </div>
   </div>
 
@@ -602,12 +616,13 @@
 
     <div class="bloque">
       <div class="link-row">
-        <input class="campo" id="link" placeholder="Pegá el link de la propiedad" inputmode="url">
+        <input class="campo" id="link" placeholder="Pegá el link de la propiedad o la ficha del cliente" inputmode="url">
         <button class="btn btn-brand" id="btn-traer">Traer</button>
       </div>
       <p class="hint" id="hint"></p>
       <button class="btn btn-agente" id="btn-agente" style="display:none"></button>
       <button class="btn btn-agente" id="btn-mi-link" style="display:none"></button>
+      <button class="btn btn-guardar-busq" id="btn-mandar-ficha" style="width:100%;margin-top:8px">📋 Mandar ficha al cliente</button>
     </div>
 
     <div class="bloque">

@@ -1394,6 +1394,8 @@ function traer() {
   mostrarAgente(null);   // se reesconde; lo vuelven a mostrar rellenar/fromDetalle si hay agente
   mostrarMiLink(null);
   if (!link) { hint.textContent = "Pegá un link, o completá los datos a mano abajo."; return; }
+  if (esLinkFicha(link)) { cargarFicha(link); return; }   // la ficha que llenó el cliente (SerchJAO)
+  window.__fichaCliente = null;
   var esRemax = /remax\.com\.uy/i.test(link);
   var slug = slugDeLink(link);
   // Link corto de RE/MAX: el último tramo es el id interno (ej: 940061113-30), no un slug.
@@ -1650,6 +1652,148 @@ function restoreForm(s) {
   window.__base = s.base || null; window.__slugActual = s.slugActual || null;
 }
 
+// -------------------------- Ficha del cliente (la MISMA de SerchJAO) --------------------------
+// Juan 2026-12-17: se le manda al cliente el formulario de SerchJAO; lo llena y le vuelve a Juan
+// un link con sus datos (?nombre=…&operacion=…). Ese link se pega en Parecidas (o en SerchJAO) y
+// llena la búsqueda. Y al revés: un cliente de Parecidas se copia "como ficha" para pegar en SerchJAO.
+// Las claves son las de la ficha (construirUrlConDatos) y las que lee SerchJAO (FichaTemplate.parseUrl).
+var FICHA_URL = "https://juanandresotero.github.io/serchjao-ficha/";
+var FICHA_TIPO_OTRO = { terreno: "terreno", chacra: "terreno", campo: "terreno", quinta: "terreno",
+                        local: "local", oficina: "local", deposito: "deposito", cochera: "cochera" };
+var FICHA_METODO = { contado: "Contado", prestamo: "Banco", indistinto: "Contado o banco" };
+var FICHA_GARANTIA = { anda: "ANDA", contaduria: "Contaduría", aseguradora: "Aseguradora" };
+
+function esLinkFicha(link) { return /serchjao-ficha/i.test(link || ""); }
+function paramsDeLink(link) {
+  var q = {}, i = link.indexOf("?");
+  if (i < 0) return q;
+  new URLSearchParams(link.slice(i + 1)).forEach(function (v, k) { v = String(v).trim(); if (v) q[k] = v; });
+  return q;
+}
+// "Punta Carretas" → el lugar tal como lo nombra Parecidas (barrio, zona o departamento); null si no existe.
+function lugarPorNombre(txt) {
+  var n = norm(txt); if (!n) return null;
+  var todos = DEPTOS_CON_DATOS.concat(Object.keys(window.ZONAS || {}), BARRIOS_ALL);
+  for (var i = 0; i < todos.length; i++) if (norm(todos[i]) === n) return todos[i];
+  return BARRIO_CANON[n] || ALIAS_BARRIO[n] || null;
+}
+
+// Ficha (params) → foto del formulario de Parecidas + lo que no tiene filtro (va a las notas).
+function fichaASnapshot(q) {
+  var si = function (v) { return /^s/i.test(v || ""); };
+  var num = function (v) { var n = soloNum(v); return n == null ? "" : fmtMiles(String(n)); };
+  var oper = /alquil/i.test(q.operacion || "") ? "rent" : "sale";
+  var tipos = [], otros = [], notas = [];
+  (q.tipo || "").toLowerCase().split(",").forEach(function (t) {
+    t = t.trim();
+    if (t === "casa" || t === "ambas") tipos.push("casa");
+    if (t === "apto" || t === "monoambiente" || t === "ambas") tipos.push("apto");
+    if (FICHA_TIPO_OTRO[t]) otros.push(t);
+  });
+  if (otros.length) tipos.push("otros");
+  var mono = /monoambiente/i.test(q.tipo || "") || q.dorm === "0";
+  if (mono) notas.push("Busca monoambiente");
+  var barrios = [], noEstan = [];
+  (q.barrios || "").split(/[,;]/).forEach(function (b) {
+    b = b.trim(); if (!b) return;
+    var lug = lugarPorNombre(b);
+    if (lug) { if (barrios.indexOf(lug) < 0) barrios.push(lug); } else noEstan.push(b);
+  });
+  var renta = [];
+  if (si(q.conRenta)) renta.push("con");
+  if (si(q.variasUnidades)) renta.push("multi");
+  var dorm = soloNum(q.dorm), banos = soloNum(q.banos);
+  var snap = {
+    link: "", oper: oper, periodo: "",
+    moneda: q.moneda ? (/peso/i.test(q.moneda) ? "UYU" : "USD") : (oper === "rent" ? "UYU" : "USD"),
+    tipos: tipos.filter(function (t, i) { return tipos.indexOf(t) === i; }), tiposOtros: otros,
+    precioMin: num(q.presMin), precioMax: num(q.presMax),
+    cubMin: num(q.mCubMin), cubMax: num(q.mCubMax),
+    padronMin: num(q.mTerrMin), padronMax: num(q.mTerrMax),
+    gastosMin: "", gastosMax: num(q.gcMax),
+    barrios: barrios, dibujos: null,
+    dmin: dorm ? dorm : null, dmax: null, bmin: banos ? banos : null, bmax: null,
+    coch: si(q.cochera) ? "si" : "",   // en la ficha "No" = "No / me da igual" → no filtra
+    estado: si(q.aEstrenar) && !si(q.usado) ? "a_estrenar" : (si(q.usado) && !si(q.aEstrenar) ? "usada" : ""),
+    rentaSel: renta, base: null, slugActual: null
+  };
+  if (q.metodo && FICHA_METODO[q.metodo]) notas.push("Forma de pago: " + FICHA_METODO[q.metodo]);
+  var gar = (q.garantias || "").split(",").map(function (g) { return FICHA_GARANTIA[g.trim()]; }).filter(Boolean);
+  if (gar.length) notas.push("Garantías: " + gar.join(", "));
+  if (noEstan.length) notas.push("Barrios que no reconocí: " + noEstan.join(", "));
+  if (q.pedidos) notas.push(q.pedidos);
+  if (q.link) notas.push("Propiedad de referencia: " + q.link);
+  return { snap: snap, nombre: q.nombre || "", notas: notas.join("\n") };
+}
+
+// Pegaron la ficha que devolvió el cliente: llena los filtros y busca. El nombre y las notas
+// esperan a que se guarde la búsqueda (window.__fichaCliente).
+function cargarFicha(link) {
+  var q = paramsDeLink(link), hint = $("hint");
+  var tiene = ["operacion", "tipo", "barrios", "dorm", "presMin", "presMax"].some(function (k) { return q[k]; });
+  if (!tiene) {
+    hint.innerHTML = "⚠️ Esa ficha está <b>vacía</b>: es el link para que el cliente la llene. Cuando te la mande llena, pegá <b>ese</b> link.";
+    return;
+  }
+  var r = fichaASnapshot(q);
+  limpiarTodo();
+  restoreForm(r.snap);
+  window.__fichaCliente = { nombre: r.nombre, notas: r.notas };
+  buscar();
+  hint.innerHTML = "📋 Ficha de <b>" + esc(r.nombre || "tu cliente") + "</b> cargada. Revisá los filtros" +
+    (r.notas ? "; al <b>guardar la búsqueda</b>, lo demás que contó queda en sus notas." : ".");
+}
+
+// Foto del formulario (de un cliente guardado) → link de la ficha, para pegar en SerchJAO.
+function fichaDeCliente(b) {
+  var s = (b && b.form) || {}, p = new URLSearchParams();
+  var dig = function (v) { var n = soloNum(v); return n == null ? "" : String(n); };
+  var pon = function (k, v) { if (v) p.set(k, v); };
+  var alquiler = s.oper === "rent" || s.oper === "temporal";
+  var tipos = [];
+  (s.tipos || []).forEach(function (t) { if (t === "casa" || t === "apto") tipos.push(t); });
+  (s.tiposOtros || []).forEach(function (t) { var f = FICHA_TIPO_OTRO[t]; if (f && tipos.indexOf(f) < 0) tipos.push(f); });
+  var renta = s.rentaSel || [];
+  pon("nombre", b && b.nombre);
+  pon("operacion", alquiler ? "alquiler" : "compra");
+  pon("tipo", tipos.join(","));
+  pon("barrios", (s.barrios || []).join(", "));
+  pon("presMin", dig(s.precioMin)); pon("presMax", dig(s.precioMax));
+  pon("dorm", s.dmin ? String(s.dmin) : ""); pon("banos", s.bmin ? String(s.bmin) : "");
+  pon("cochera", s.coch === "si" ? "si" : "");
+  pon("mCubMin", dig(s.cubMin)); pon("mCubMax", dig(s.cubMax));
+  pon("mTerrMin", dig(s.padronMin)); pon("mTerrMax", dig(s.padronMax));
+  pon("moneda", alquiler ? (s.moneda === "USD" ? "dolares" : "pesos") : "");
+  pon("gcMax", dig(s.gastosMax));
+  pon("aEstrenar", s.estado === "a_estrenar" ? "si" : ""); pon("usado", s.estado === "usada" ? "si" : "");
+  pon("conRenta", renta.indexOf("con") >= 0 ? "si" : ""); pon("variasUnidades", renta.indexOf("multi") >= 0 ? "si" : "");
+  pon("pedidos", b && b.notas);
+  return FICHA_URL + "?" + p.toString();
+}
+
+// El link para que el cliente llene la ficha: le vuelve a TU WhatsApp (agente = tu celular).
+function telIntl(tel) { var w = waLink(tel); return w ? "+" + w.split("/").pop() : ""; }
+function linkFichaVacia(nombre, tel) {
+  var p = new URLSearchParams();
+  p.set("agente", telIntl(tel));
+  if (nombre) p.set("agenteNombre", nombre);
+  return FICHA_URL + "?" + p.toString();
+}
+function abrirMandarFicha() {
+  try { $("mf-nombre").value = localStorage.getItem("parecidas_mi_nombre") || ""; $("mf-tel").value = localStorage.getItem("parecidas_mi_tel") || ""; } catch (e) {}
+  $("mf-msg").textContent = "";
+  abrirOverlay("mandar-ficha");
+}
+function mandarFicha() {
+  var nombre = ($("mf-nombre").value || "").trim(), tel = ($("mf-tel").value || "").trim();
+  if (!telIntl(tel)) { $("mf-msg").textContent = "Poné tu celular: es adonde te vuelve la ficha llena."; return; }
+  try { localStorage.setItem("parecidas_mi_nombre", nombre); localStorage.setItem("parecidas_mi_tel", tel); } catch (e) {}
+  var msj = "Hola! Te paso el formulario para que me cuentes qué propiedad estás buscando. Llenalo y mandámelo cuando termines:\n\n" +
+            linkFichaVacia(nombre, tel);
+  window.open("https://wa.me/?text=" + encodeURIComponent(msj), "_blank");
+  cerrarOverlay("mandar-ficha");
+}
+
 // Las parecidas que hoy cumplen el filtro guardado (mismas reglas que la búsqueda).
 function matchesDe(b) {
   return DATA.filter(function (c) { return pasa(c, b.filtro, b.slugActual); });
@@ -1698,6 +1842,9 @@ function guardarBusquedaActual(nombre, tel, direccion, campana) {
     campana: esCamp, campSlug: esCamp ? slugActual : null, campEstado: "", campAck: "",
     campHuella: esCamp ? huellaDe(_pb, _pb.visto_desde) : null
   };
+  // Vino de una ficha del cliente: lo que contó y no es filtro (forma de pago, garantías…) → notas.
+  if (window.__fichaCliente && window.__fichaCliente.notas) b.notas = window.__fichaCliente.notas;
+  window.__fichaCliente = null;
   // Si hay seleccionadas al guardar: esas quedan PENDIENTES (⏳) y el resto de las
   // que estaban en la lista, DESCARTADAS (🔴 descarte_1). (Enviada se marca al Enviar.)
   if (SEL.length) {
@@ -2532,6 +2679,7 @@ function limpiarTodo() {
   $("link").value = "";
   vaciarFiltros();
   window.__base = null; window.__slugActual = null; window.__busquedaActiva = null;
+  window.__fichaCliente = null;   // la ficha pegada (nombre + notas) ya no corre
   window.__formBaseline = null;   // sin cliente abierto → no hay "cambios" que preguntar
   window.__ultimaVista = null;
   SEL = []; CARDS = []; RENDER_RES = []; actualizarMulticopy();
@@ -3424,6 +3572,15 @@ function initSegs() {
     pintarEstadoAvisos();
     $("ajustes").style.display = "flex";
   });
+  // Ficha del cliente (la de SerchJAO): mandarla + copiar un cliente "como ficha"
+  $("btn-mandar-ficha").addEventListener("click", abrirMandarFicha);
+  $("btn-mf-enviar").addEventListener("click", mandarFicha);
+  $("btn-mf-cerrar").addEventListener("click", function () { cerrarOverlay("mandar-ficha"); });
+  $("mandar-ficha").addEventListener("click", function (e) { if (e.target === $("mandar-ficha")) cerrarOverlay("mandar-ficha"); });
+  $("btn-ce-ficha").addEventListener("click", function () {
+    var b = cargarBusquedas().filter(function (x) { return x.id === __clienteEdit; })[0];
+    if (b) copiarTexto(fichaDeCliente(b), $("btn-ce-ficha"), "📋 Copiar como ficha (para SerchJAO)");
+  });
   $("btn-ajustes-cerrar").addEventListener("click", function () { $("ajustes").style.display = "none"; });
   $("ajustes").addEventListener("click", function (e) { if (e.target === $("ajustes")) $("ajustes").style.display = "none"; });
   var guardarAjustes = function () {
@@ -3453,7 +3610,7 @@ function initSegs() {
   $("busquedas").addEventListener("click", function (e) { if (e.target === $("busquedas")) cerrarOverlay("busquedas"); });
   // Botón "Guardar esta búsqueda" (dentro de los resultados) → pide nombre + celu
   $("btn-guardar-busq").addEventListener("click", function () {
-    $("gb-nombre").value = ""; $("gb-tel").value = ""; $("gb-msg").textContent = "";
+    $("gb-nombre").value = (window.__fichaCliente && window.__fichaCliente.nombre) || ""; $("gb-tel").value = ""; $("gb-msg").textContent = "";
     // Pregunta de campaña: solo si la búsqueda salió de un link de RE/MAX (hay propiedad que vigilar).
     $("gb-campana").checked = false;
     $("gb-campana-wrap").style.display = window.__slugActual ? "flex" : "none";
