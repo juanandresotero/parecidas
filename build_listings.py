@@ -254,8 +254,15 @@ def _abrir_navegador():
         if web is None:
             raise urllib.error.HTTPError(url, 400, "no es una página de RE/MAX", None, None)
         time.sleep(random.uniform(*PAUSA_WEB))
+        for intento in (1, 2):   # si se corta internet un rato (pasó el 2026-12-22), espera 1 minuto y reintenta UNA vez
+            try:
+                page.goto(web, wait_until="domcontentloaded", timeout=90000)
+                break
+            except Exception:
+                if intento == 2:
+                    raise urllib.error.HTTPError(url, 503, "no se pudo abrir la página (¿se cortó internet?)", None, None)
+                time.sleep(60)
         try:
-            page.goto(web, wait_until="domcontentloaded", timeout=90000)
             # Si salta el guardia anti-robots, su página se resuelve sola y recarga: se espera a que lleguen los datos.
             page.wait_for_selector("script#ng-state", state="attached", timeout=45000)
         except Exception:
