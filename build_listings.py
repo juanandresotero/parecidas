@@ -239,7 +239,11 @@ def _abrir_navegador():
     page = br.new_context(locale="es-UY", user_agent=ua).new_page()
     # Sin fotos, videos ni letras: solo el texto de la página (más liviano para RE/MAX y para la PC).
     page.route("**/*", lambda r: r.abort() if r.request.resource_type in ("image", "media", "font") else r.continue_())
-    page.goto(REMAX_WEB, wait_until="domcontentloaded", timeout=90000)
+    try:
+        page.goto(REMAX_WEB, wait_until="domcontentloaded", timeout=90000)
+    except Exception:   # internet inestable: 1 minuto y otra vez (si vuelve a fallar, falla la corrida)
+        time.sleep(60)
+        page.goto(REMAX_WEB, wait_until="domcontentloaded", timeout=90000)
 
     def cerrar():
         try:
