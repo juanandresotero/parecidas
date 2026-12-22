@@ -393,8 +393,8 @@ def caso_si_remax_rechaza_sigue_con_navegador():
     orig = (R._http_json_directo, R._abrir_navegador)
     try:
         ll = _con_red_falsa(403, {"data": "ok"})
-        assert R._http_json("https://x/1") == {"data": "ok"}, "con 403 sigue por el navegador"
-        assert R._http_json("https://x/2") == {"data": "ok"}
+        assert R._http_json(R.LIST_EP + "?page=1") == {"data": "ok"}, "con 403 sigue por el navegador"
+        assert R._http_json(R.LIST_EP + "?page=2") == {"data": "ok"}
         assert ll == {"directo": 1, "abrir": 1, "navegador": 2}, f"el navegador se abre UNA vez y después no reintenta directo: {ll}"
     finally:
         R._http_json_directo, R._abrir_navegador = orig
@@ -425,6 +425,78 @@ def caso_otros_errores_no_abren_navegador():
         assert ll["abrir"] == 0
     finally:
         R._http_json_directo, R._abrir_navegador = orig
+        R._NAVEGADOR = None
+
+
+
+# ---------------- RE/MAX cierra la API con llave (401, 2026-12-21): se leen las PÁGINAS públicas ----------------
+# Decisión de Juan 2026-12-22: "leer las páginas, como una persona". La web trae adentro (script "ng-state") la
+# MISMA respuesta que daba la API, así que el resto del robot no cambia.
+def caso_401_tambien_sigue_con_navegador():
+    orig = (R._http_json_directo, R._abrir_navegador)
+    try:
+        ll = _con_red_falsa(401, {"data": "ok"})
+        assert R._http_json(R.LIST_EP + "?page=0") == {"data": "ok"}
+        assert ll["abrir"] == 1, "con 401 (pide llave) también sigue por las páginas"
+    finally:
+        R._http_json_directo, R._abrir_navegador = orig
+        R._NAVEGADOR = None
+
+
+def caso_el_dolar_no_pasa_por_el_navegador():
+    orig = (R._http_json_directo, R._abrir_navegador)
+    try:
+        ll = _con_red_falsa({"venta": 40}, {"data": "remax"})
+        R._abrir_navegador()   # ya abierto por RE/MAX
+        assert R._http_json("https://uy.dolarapi.com/v1/cotizaciones/usd") == {"venta": 40}
+        assert ll["navegador"] == 0, "lo que no es de RE/MAX va directo"
+    finally:
+        R._http_json_directo, R._abrir_navegador = orig
+        R._NAVEGADOR = None
+
+
+def caso_cada_pedido_tiene_su_pagina_publica():
+    w = R.REMAX_WEB
+    assert R._pagina_web(R.LIST_EP + "?page=7&pageSize=100&sort=-createdAt") == \
+        (w + "listings/buy?page=7&in:operationId=1,2,3", "/listings/findAllWithEntrepreneurships")
+    assert R._pagina_web(R.DET_EP + "casa-linda") == (w + "listings/casa-linda", "/listings/findBySlug/casa-linda")
+    assert R._pagina_web(R.ENT_DET_EP + "torre-x") == (w + "emprendimientos/torre-x", "/entrepreneurships/findBySlug/torre-x")
+    assert R._pagina_web("https://uy.dolarapi.com/v1/cotizaciones/usd") == (None, None)
+
+
+def caso_lee_la_respuesta_escondida_en_la_pagina():
+    import json
+    estado = {"1": {"u": "https://api-ar.redremax.com/remaxweb-uy/api/operations/findAll", "s": 200, "b": {"x": 1}},
+              "2": {"u": R.LIST_EP + "?page=0&pageSize=24", "s": 200, "b": {"data": {"data": [{"slug": "a"}]}}},
+              "3": {"u": R.DET_EP + "rota", "s": 404, "b": None}}
+    html = '<html><script id="ng-state" type="application/json">' + json.dumps(estado) + '</script></html>'
+    assert R.respuesta_en_estado(html, "/listings/findAllWithEntrepreneurships") == {"data": {"data": [{"slug": "a"}]}}
+    assert R.respuesta_en_estado(html, "/listings/findBySlug/rota") is None, "si RE/MAX contestó error, no hay datos"
+    assert R.respuesta_en_estado("<html>guardia anti-robots</html>", "/listings/") is None
+
+
+def caso_listado_con_paginas_de_24_trae_todo():
+    orig = R._get_pagina
+    paginas = [[{"slug": "s%d" % i} for i in range(24)], [{"slug": "s%d" % i} for i in range(23, 47)],
+               [{"slug": "t%d" % i} for i in range(10)]]
+    pedidas = []
+    try:
+        R._get_pagina = lambda n: (pedidas.append(n) or (paginas[n] if n < len(paginas) else []))
+        todo = R.bajar_listado(pausa=0)
+        slugs = [it["slug"] for it in todo]
+        assert len(slugs) == len(set(slugs)) == 57, f"sigue con páginas de 24 y no repite: {len(slugs)}"
+        assert pedidas == [0, 1, 2], f"para en la última página (más corta): {pedidas}"
+    finally:
+        R._get_pagina = orig
+
+
+def caso_por_las_paginas_pide_menos_fichas():
+    try:
+        R._NAVEGADOR = None
+        assert R.cupo_fichas() == R.CUPO_FICHAS
+        R._NAVEGADOR = lambda u, t: None
+        assert R.cupo_fichas() == R.CUPO_FICHAS_WEB < R.CUPO_FICHAS, "por las páginas es más lento y más visible: menos fichas"
+    finally:
         R._NAVEGADOR = None
 
 
@@ -475,7 +547,9 @@ def caso_si_remax_corta_deja_de_pedir():
     assert sorted(pedidos) == ["p1", "p2"] and ok["p1"] and ok["p0"] is None, "solo pide las elegidas"
 
 
-CASOS = [caso_usa_la_lista_de_barrios_de_la_app, caso_rescata_propiedades_de_todo_el_pais, caso_no_rescata_lo_que_cae_fuera_de_uruguay,
+CASOS = [caso_401_tambien_sigue_con_navegador, caso_el_dolar_no_pasa_por_el_navegador, caso_cada_pedido_tiene_su_pagina_publica,
+         caso_lee_la_respuesta_escondida_en_la_pagina, caso_listado_con_paginas_de_24_trae_todo, caso_por_las_paginas_pide_menos_fichas,
+         caso_usa_la_lista_de_barrios_de_la_app, caso_rescata_propiedades_de_todo_el_pais, caso_no_rescata_lo_que_cae_fuera_de_uruguay,
          caso_elige_el_barrio_mas_largo_y_no_un_departamento, caso_emprendimiento_usa_su_propia_ficha,
          caso_emprendimiento_guarda_rangos, caso_propiedad_comun_sin_rangos, caso_temporario_guarda_el_periodo,
          caso_hectareas_no_se_aplican_a_apartamentos, caso_campo_grande_real_se_respeta,

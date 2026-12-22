@@ -185,49 +185,98 @@ def _http_json_directo(url: str, timeout: float = 30.0):
         return json.loads(r.read().decode("utf-8"))
 
 
-# Desde el 2026-11-14 RE/MAX rechaza (403) los pedidos que no vienen de un navegador. Plan B (decisión de Juan
-# 2026-11-24): si el pedido directo da 403, se abre UNA vez un Chromium, se entra a remax.com.uy y desde ahí se
-# piden los MISMOS datos, al mismo ritmo pausado. Si algún día RE/MAX vuelve a dejar pasar, no se abre nada.
+# Desde el 2026-11-14 RE/MAX rechaza (403) los pedidos que no vienen de un navegador, y desde el 2026-12-21 su API
+# pide una llave (401) que solo tiene su propio servidor. Plan B (decisión de Juan 2026-12-22: "leer las páginas,
+# como una persona"): se abre UNA vez un Chromium y se NAVEGA por las páginas públicas de remax.com.uy. Cada página
+# trae adentro (script "ng-state") la MISMA respuesta que daba la API, así que el resto del robot no cambia.
+# Despacio (PAUSA_WEB entre página y página) y sin bajar fotos. Si el guardia anti-robots de RE/MAX (AWS WAF) no
+# deja pasar, el robot se frena (no insiste) y la app sigue con los datos anteriores.
 _NAVEGADOR = None   # función (url, timeout) -> dict, una vez abierto
 REMAX_WEB = "https://www.remax.com.uy/"
+PAUSA_WEB = (4.0, 8.0)   # segundos entre página y página (al azar, como una persona)
+
+
+def _pagina_web(url: str):
+    """Pedido a la API → (página pública que trae esa respuesta adentro, pedazo de la URL para encontrarla)."""
+    if url.startswith(LIST_EP):
+        m = re.search(r"[?&]page=(\d+)", url)
+        return (f"{REMAX_WEB}listings/buy?page={m.group(1) if m else 0}&in:operationId=1,2,3",
+                "/listings/findAllWithEntrepreneurships")
+    if url.startswith(ENT_DET_EP):
+        slug = url[len(ENT_DET_EP):]
+        return f"{REMAX_WEB}emprendimientos/{slug}", "/entrepreneurships/findBySlug/" + slug
+    if url.startswith(DET_EP):
+        slug = url[len(DET_EP):]
+        return f"{REMAX_WEB}listings/{slug}", "/listings/findBySlug/" + slug
+    return None, None
+
+
+def respuesta_en_estado(html: str, marca: str):
+    """La respuesta de la API que la página trae guardada en <script id="ng-state"> (None si no está o fue error)."""
+    m = re.search(r'<script[^>]*id="ng-state"[^>]*>(.*?)</script>', html or "", re.S)
+    if not m:
+        return None
+    try:
+        estado = json.loads(m.group(1))
+    except ValueError:
+        return None
+    for v in estado.values():
+        if isinstance(v, dict) and marca in (v.get("u") or "") and v.get("s") == 200:
+            return v.get("b")
+    return None
 
 
 def _abrir_navegador():
     global _NAVEGADOR
     import atexit
+    import random
     from playwright.sync_api import sync_playwright
     pw = sync_playwright().start()
     br = pw.chromium.launch()
     ua = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
           f"Chrome/{br.version} Safari/537.36")
     page = br.new_context(locale="es-UY", user_agent=ua).new_page()
-    page.goto(REMAX_WEB, wait_until="domcontentloaded", timeout=60000)
-    atexit.register(lambda: (br.close(), pw.stop()))
-    js = """async ([u, ms]) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
-        try { const r = await fetch(u, { signal: c.signal }); return { status: r.status, text: await r.text() }; }
-        finally { clearTimeout(t); } }"""
+    # Sin fotos, videos ni letras: solo el texto de la página (más liviano para RE/MAX y para la PC).
+    page.route("**/*", lambda r: r.abort() if r.request.resource_type in ("image", "media", "font") else r.continue_())
+    page.goto(REMAX_WEB, wait_until="domcontentloaded", timeout=90000)
+
+    def cerrar():
+        try:
+            page.unroute_all(behavior="ignoreErrors")   # sin esto, cerrar deja un error largo (inofensivo) en el registro
+        finally:
+            br.close()
+            pw.stop()
+    atexit.register(cerrar)
 
     def pedir(url, timeout):
-        for intento in (1, 2):
-            r = page.evaluate(js, [url, int(timeout * 1000)])
-            if r["status"] == 403 and intento == 1:   # la "entrada" venció: se vuelve a entrar a RE/MAX y se reintenta
-                page.goto(REMAX_WEB, wait_until="domcontentloaded", timeout=60000)
-                continue
-            if r["status"] >= 400:
-                raise urllib.error.HTTPError(url, r["status"], "navegador", None, None)
-            return json.loads(r["text"])
+        web, marca = _pagina_web(url)
+        if web is None:
+            raise urllib.error.HTTPError(url, 400, "no es una página de RE/MAX", None, None)
+        time.sleep(random.uniform(*PAUSA_WEB))
+        try:
+            page.goto(web, wait_until="domcontentloaded", timeout=90000)
+            # Si salta el guardia anti-robots, su página se resuelve sola y recarga: se espera a que lleguen los datos.
+            page.wait_for_selector("script#ng-state", state="attached", timeout=45000)
+        except Exception:
+            raise urllib.error.HTTPError(url, 429, "el guardia anti-robots de RE/MAX no dejó pasar", None, None)
+        b = respuesta_en_estado(page.content(), marca)
+        if b is None:
+            raise urllib.error.HTTPError(url, 404, "la página no trajo los datos", None, None)
+        return b
 
     _NAVEGADOR = pedir
 
 
 def _http_json(url: str, timeout: float = 30.0):
+    if _NAVEGADOR is not None and "redremax.com" not in url:
+        return _http_json_directo(url, timeout)   # lo que no es de RE/MAX (ej. el dólar) va siempre directo
     if _NAVEGADOR is None:
         try:
             return _http_json_directo(url, timeout)
         except urllib.error.HTTPError as e:
-            if e.code != 403:
+            if e.code not in (401, 403):
                 raise
-            print("RE/MAX rechazó el pedido directo (403): sigo con un navegador.", file=sys.stderr)
+            print(f"RE/MAX rechazó el pedido directo ({e.code}): sigo por las páginas, con un navegador.", file=sys.stderr)
             _abrir_navegador()
     return _NAVEGADOR(url, timeout)
 
@@ -367,6 +416,11 @@ def _fetch_ficha(it: dict):
 # que se baja entero cada día). Se piden las NUEVAS + las más viejas hasta el cupo (todas se renuevan en ~1 semana);
 # el resto sale de los datos de ayer. Más liviano para RE/MAX y para el robot.
 CUPO_FICHAS = 500
+CUPO_FICHAS_WEB = 120   # por las páginas (2026-12-22): cada ficha es una página entera, más lenta y visible
+
+
+def cupo_fichas() -> int:
+    return CUPO_FICHAS if _NAVEGADOR is None else CUPO_FICHAS_WEB
 FALLAS_PARA_CORTAR = 3
 CAMPOS_FICHA = ("m2_cub", "m2_homog", "m2_total", "m2_padron", "lat", "lng", "direccion", "multiunidad", "renta",
                 "cochera", "cochera_duda", "gastos", "gastos_moneda", "gastos_usd", "estado", "periodo", "banos",
@@ -868,17 +922,24 @@ def _sanear(fila: dict, es_apto: bool, tipo: str) -> None:
         fila["gastos"], fila["gastos_moneda"], fila["gastos_usd"] = None, "", None
 
 
-def bajar_listado() -> list:
-    todo, page = [], 0
-    while page < 200:
+def bajar_listado(pausa: float = 0.3) -> list:
+    """Todas las páginas del listado. El tamaño de página lo pone RE/MAX (100 por la API, 24 por la web): se toma
+    el de la primera y se para en la primera más corta. Sin repetidos (si entra una nueva, la lista se corre)."""
+    todo, vistos, page, tam = [], set(), 0, None
+    while page < 400:
         items = _get_pagina(page)
         if not items:
             break
-        todo.extend(items)
-        if len(items) < PAGE_SIZE:
+        tam = tam or len(items)
+        for it in items:
+            if it.get("slug") not in vistos:
+                vistos.add(it.get("slug"))
+                todo.append(it)
+        if len(items) < tam:
             break
         page += 1
-        time.sleep(0.3)
+        if pausa:
+            time.sleep(pausa)
     return todo
 
 
@@ -917,7 +978,7 @@ def main():
     except Exception:
         fichas_al = {}
     _tenidas = {s for s, r in _ayer.items() if r.get("detalle_ok")}
-    _elegidas = elegir_fichas(props_uy, _tenidas, fichas_al, CUPO_FICHAS)
+    _elegidas = elegir_fichas(props_uy, _tenidas, fichas_al, cupo_fichas())
     print(f"Fichas: pido {len(_elegidas)} (nuevas o más viejas); el resto sale de ayer", file=sys.stderr)
     _dets = bajar_fichas(props_uy, _elegidas, _fetch_ficha)   # emprendimientos: su propia ficha
     filas = []
