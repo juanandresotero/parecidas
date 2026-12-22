@@ -473,6 +473,22 @@ def caso_lee_la_respuesta_escondida_en_la_pagina():
     assert R.respuesta_en_estado(html, "/listings/findAllWithEntrepreneurships") == {"data": {"data": [{"slug": "a"}]}}
     assert R.respuesta_en_estado(html, "/listings/findBySlug/rota") is None, "si RE/MAX contestó error, no hay datos"
     assert R.respuesta_en_estado("<html>guardia anti-robots</html>", "/listings/") is None
+    # la ficha trae también otras cosas con una dirección parecida (ej. similares): se toma la EXACTA
+    estado2 = {"1": {"u": R.DET_EP + "casa/similars?page=0", "s": 200, "b": {"data": [{"slug": "otra"}]}},
+               "2": {"u": R.DET_EP + "casa-2", "s": 200, "b": {"data": {"slug": "casa-2"}}},
+               "3": {"u": R.DET_EP + "casa", "s": 200, "b": {"data": {"slug": "casa"}}}}
+    html2 = '<script id="ng-state">' + json.dumps(estado2) + '</script>'
+    assert R.respuesta_en_estado(html2, "/listings/findBySlug/casa") == {"data": {"slug": "casa"}}
+
+
+def caso_ficha_con_forma_rara_queda_sin_ficha():
+    orig = R._http_json
+    try:
+        R._http_json = lambda url, timeout=30.0: {"data": [{"slug": "otra"}]}
+        assert R._fetch_ficha({"slug": "casa"}) is None, "si la ficha no es una ficha, se usa la de ayer (no rompe todo)"
+        assert R._fetch_detalle("casa") is None
+    finally:
+        R._http_json = orig
 
 
 def caso_listado_con_paginas_de_24_trae_todo():
@@ -548,7 +564,7 @@ def caso_si_remax_corta_deja_de_pedir():
 
 
 CASOS = [caso_401_tambien_sigue_con_navegador, caso_el_dolar_no_pasa_por_el_navegador, caso_cada_pedido_tiene_su_pagina_publica,
-         caso_lee_la_respuesta_escondida_en_la_pagina, caso_listado_con_paginas_de_24_trae_todo, caso_por_las_paginas_pide_menos_fichas,
+         caso_lee_la_respuesta_escondida_en_la_pagina, caso_ficha_con_forma_rara_queda_sin_ficha, caso_listado_con_paginas_de_24_trae_todo, caso_por_las_paginas_pide_menos_fichas,
          caso_usa_la_lista_de_barrios_de_la_app, caso_rescata_propiedades_de_todo_el_pais, caso_no_rescata_lo_que_cae_fuera_de_uruguay,
          caso_elige_el_barrio_mas_largo_y_no_un_departamento, caso_emprendimiento_usa_su_propia_ficha,
          caso_emprendimiento_guarda_rangos, caso_propiedad_comun_sin_rangos, caso_temporario_guarda_el_periodo,

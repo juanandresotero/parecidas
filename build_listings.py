@@ -221,7 +221,8 @@ def respuesta_en_estado(html: str, marca: str):
     except ValueError:
         return None
     for v in estado.values():
-        if isinstance(v, dict) and marca in (v.get("u") or "") and v.get("s") == 200:
+        # EXACTA (sin el "?…"): la ficha también trae otras cosas con direcciones parecidas (ej. similares)
+        if isinstance(v, dict) and (v.get("u") or "").split("?")[0].endswith(marca) and v.get("s") == 200:
             return v.get("b")
     return None
 
@@ -397,7 +398,8 @@ def _precio_usd(precio, moneda, rate):
 
 def _fetch_detalle(slug: str):
     try:
-        return _unwrap(_http_json(DET_EP + slug, timeout=20))
+        d = _unwrap(_http_json(DET_EP + slug, timeout=20))
+        return d if isinstance(d, dict) else None   # forma rara → sin ficha (sale la de ayer), no rompe la corrida
     except Exception:
         return None
 
@@ -405,7 +407,8 @@ def _fetch_detalle(slug: str):
 def _fetch_ficha(it: dict):
     """La ficha correcta según sea propiedad común o emprendimiento."""
     try:
-        return _unwrap(_http_json(url_ficha(it), timeout=20))
+        d = _unwrap(_http_json(url_ficha(it), timeout=20))
+        return d if isinstance(d, dict) else None   # forma rara → sin ficha (sale la de ayer), no rompe la corrida
     except Exception:
         return None
 
