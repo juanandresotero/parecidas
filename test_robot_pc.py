@@ -67,8 +67,40 @@ def caso_sube_los_datos_con_la_cuenta_de_juan():
     assert c.hechos.index(next(x for x in c.hechos if "build_listings.py" in " ".join(x))) < push
 
 
+def caso_si_la_red_todavia_no_volvio_espera_y_reintenta():
+    """El 2026-12-23 la PC recién se despertaba y GitHub no respondía: se perdió la corrida."""
+    c = Comandos()
+    pulls, esperas = [], []
+
+    def sin_red_al_principio(cmd, env=None):
+        if "pull" in cmd:
+            pulls.append(cmd)
+            if len(pulls) < 3:
+                return 1, "Could not resolve host: github.com"
+        return c(cmd, env)
+    assert robot_pc.una_vuelta(sin_red_al_principio, carpeta=carpeta_con("2026-12-23"), hoy="2026-12-23",
+                               log=lambda m: None, esperar=esperas.append) == 0
+    assert len(pulls) == 3 and len(esperas) == 2, f"reintenta hasta que vuelve la red: {len(pulls)} {esperas}"
+
+
+def caso_si_la_red_no_vuelve_no_insiste_para_siempre():
+    c = Comandos(fallan=("pull",))
+    esperas = []
+    assert robot_pc.una_vuelta(c, carpeta=carpeta_con("2026-12-22"), hoy="2026-12-23", log=lambda m: None,
+                               esperar=esperas.append) == 1
+    assert len(esperas) == robot_pc.INTENTOS_RED - 1
+    assert not c.corrio("build_listings.py"), "sin lo último de GitHub no corre"
+
+
+def caso_no_deja_dormir_la_pc():
+    pedidos = []
+    robot_pc.no_dormir(pedidos.append)
+    assert pedidos == [0x80000003], f"PC y pantalla despiertas hasta que termine el robot: {pedidos}"
+
+
 CASOS = [caso_si_ya_se_actualizo_hoy_no_baja_nada, caso_si_el_robot_falla_no_sube_nada,
-         caso_sube_los_datos_con_la_cuenta_de_juan]
+         caso_sube_los_datos_con_la_cuenta_de_juan, caso_si_la_red_todavia_no_volvio_espera_y_reintenta,
+         caso_si_la_red_no_vuelve_no_insiste_para_siempre, caso_no_deja_dormir_la_pc]
 
 
 def main():

@@ -29,7 +29,7 @@ $accion = New-ScheduledTaskAction -Execute (Join-Path $dest ".venv\Scripts\pytho
     -Argument "`"$(Join-Path $dest 'robot_pc.py')`"" -WorkingDirectory $dest
 $horarios = @((New-ScheduledTaskTrigger -Daily -At "13:00"), (New-ScheduledTaskTrigger -Daily -At "17:00"))
 $ajustes = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-    -ExecutionTimeLimit (New-TimeSpan -Hours 1) -MultipleInstances IgnoreNew
+    -ExecutionTimeLimit (New-TimeSpan -Hours 2) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName "Parecidas - robot" -Action $accion -Trigger $horarios -Settings $ajustes `
     -Description "Baja las propiedades de RE/MAX y las sube a GitHub para la app Parecidas (robot_pc.py)" -Force | Out-Null
 
